@@ -74,6 +74,8 @@ If you choose an external LLM provider, the transcript text and your questions a
 - **Local Ollama**: Processed entirely on your device
 
 ### Meetily Plus (Optional Cloud AI)
+**Not available in version 1.9.0:** the app does not offer it and sends nothing to it. This section describes how it would work and will be reviewed before it is turned on.
+
 Meetily Live Plus can use a cloud AI run by Tech Fernandes (R L Fernandes LTDA, Brazil). It is off until you start the free trial or enter a key.
 
 **What is sent, only while Meetily Plus is the selected provider:**

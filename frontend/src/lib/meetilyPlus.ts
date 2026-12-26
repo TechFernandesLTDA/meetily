@@ -1,4 +1,10 @@
 /** Meetily Plus: IA na nuvem, opcional. O endereço e a chave ficam no Rust (`meetily_plus.rs`). */
+/**
+ * Desligado na 1.9.0, por decisão de 26/12/2026: falta escolher o provedor de IA e pedir
+ * consentimento antes do primeiro envio. Ligar exige os dois e a revisão de PRIVACY_POLICY.md.
+ */
+export const MEETILY_PLUS_AVAILABLE: boolean = false;
+
 export const MEETILY_PLUS_PROVIDER = 'meetily-plus';
 export const MEETILY_PLUS_MODEL = 'meetily-plus-fast';
 

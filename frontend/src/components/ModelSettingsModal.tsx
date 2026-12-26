@@ -31,7 +31,7 @@ import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from 'sonner';
 import { TestConnectionButton, CloudProviderExtras } from '@/components/ModelAdvisor';
 import { MeetilyPlusCard } from '@/components/MeetilyPlusCard';
-import { MEETILY_PLUS_MODEL, MEETILY_PLUS_PROVIDER } from '@/lib/meetilyPlus';
+import { MEETILY_PLUS_AVAILABLE, MEETILY_PLUS_MODEL, MEETILY_PLUS_PROVIDER } from '@/lib/meetilyPlus';
 import { ModelMeta, describeModel } from '@/lib/llmProviders';
 import { errorMessageOf, errorText } from '@/lib/errorText';
 
@@ -845,15 +845,17 @@ export function ModelSettingsModal({
         <h3 className="text-lg font-semibold">Configurações de modelo</h3>
       </div>
 
-      <MeetilyPlusCard
-        currentProvider={modelConfig.provider}
-        onKeyChange={setPlusHasKey}
-        onActivate={(model) => {
-          const nextConfig: ModelConfig = { ...modelConfig, provider: MEETILY_PLUS_PROVIDER, model, apiKey: null };
-          setModelConfig(nextConfig);
-          onSave(nextConfig);
-        }}
-      />
+      {MEETILY_PLUS_AVAILABLE && (
+        <MeetilyPlusCard
+          currentProvider={modelConfig.provider}
+          onKeyChange={setPlusHasKey}
+          onActivate={(model) => {
+            const nextConfig: ModelConfig = { ...modelConfig, provider: MEETILY_PLUS_PROVIDER, model, apiKey: null };
+            setModelConfig(nextConfig);
+            onSave(nextConfig);
+          }}
+        />
+      )}
 
       <div className="space-y-4">
         <div>
