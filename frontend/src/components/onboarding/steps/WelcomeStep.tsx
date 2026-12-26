@@ -1,4 +1,5 @@
 import React from 'react';
+import Image from 'next/image';
 import { Lock, Sparkles, Cpu } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
@@ -10,28 +11,27 @@ export function WelcomeStep() {
   const features = [
     {
       icon: Lock,
-      title: 'Seus dados não saem do seu dispositivo',
+      title: 'Áudio e transcrições ficam no seu computador',
     },
     {
       icon: Sparkles,
-      title: 'Resumos e insights inteligentes',
+      title: 'Resumo com decisões e tarefas depois de cada reunião',
     },
     {
       icon: Cpu,
-      title: 'Funciona offline, sem depender da nuvem',
+      title: 'IA local por padrão; a nuvem só entra se você escolher',
     },
   ];
 
   return (
     <OnboardingContainer
       title="Boas-vindas ao Meetily Live Plus"
-      description="Grave. Transcreva. Resuma. Tudo no seu dispositivo."
+      description="Grave, transcreva e resuma reuniões no seu computador."
       step={1}
       hideProgress={true}
     >
       <div className="flex flex-col items-center space-y-10">
-        {/* Divider */}
-        <div className="w-16 h-px bg-border" />
+        <Image src="/icon_128x128.png" alt="" width={72} height={72} priority />
 
         {/* Features Card */}
         <div className="w-full max-w-md bg-card rounded-lg border border-border shadow-sm p-6 space-y-4">

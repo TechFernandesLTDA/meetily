@@ -127,6 +127,7 @@ fn get_cached_model_path(app_data_dir: &PathBuf, model_name: &str) -> Result<Pat
 /// * `model_name` - Model name (e.g., "gemma3:1b")
 /// * `system_prompt` - System instructions for the model
 /// * `user_prompt` - User message/task
+/// * `temperature` - Replaces the temperature of the model's preset when given
 /// * `cancellation_token` - Optional token for cancellation
 ///
 /// # Returns
@@ -136,6 +137,7 @@ pub async fn generate_with_builtin(
     model_name: &str,
     system_prompt: &str,
     user_prompt: &str,
+    temperature: Option<f32>,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
     // Check cancellation at start
@@ -180,7 +182,11 @@ pub async fn generate_with_builtin(
     }
 
     // Prepare generation request with model-specific sampling parameters
-    let sampling = model_def.sampling.sanitize_for_llama_helper();
+    let mut sampling = model_def.sampling.clone();
+    if let Some(temperature) = temperature {
+        sampling.temperature = temperature;
+    }
+    let sampling = sampling.sanitize_for_llama_helper();
     let request = Request::Generate {
         prompt: formatted_prompt,
         max_tokens: Some(models::DEFAULT_MAX_TOKENS),

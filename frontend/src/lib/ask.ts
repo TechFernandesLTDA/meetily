@@ -93,6 +93,7 @@ export function formatTokens(tokens: number): string {
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
+  'builtin-ai': 'IA do próprio app (local)',
   ollama: 'Ollama (local)',
   openai: 'OpenAI',
   claude: 'Claude',

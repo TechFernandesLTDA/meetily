@@ -123,9 +123,9 @@ export function PermissionWarning({
                   <div className="space-y-2 text-sm mb-4">
                     <p className="font-medium">Para ativar o áudio do sistema no macOS:</p>
                     <ul className="list-disc list-inside ml-2 space-y-1">
-                      <li>Instale um dispositivo de áudio virtual (ex.: BlackHole 2ch)</li>
-                      <li>Conceda a permissão de Gravação de Tela ao Meetily Live Plus</li>
-                      <li>Configure o roteamento de áudio no app Configuração de Áudio e MIDI</li>
+                      <li>Abra Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema</li>
+                      <li>Ligue o Meetily Live Plus na lista</li>
+                      <li>Feche e abra o app, depois clique em Verificar de novo</li>
                     </ul>
                   </div>
                 )}

@@ -1,7 +1,9 @@
 //! Prompt for the single extraction call (tasks, decisions, pending items,
 //! title, tags and the follow-up e-mail draft).
 
-use super::model::Wanted;
+use chrono::NaiveDate;
+
+use super::model::{TaskItem, Wanted};
 
 pub const SYSTEM_PROMPT: &str = "Você organiza o que aconteceu em uma reunião, em português do Brasil. \
 Responda SOMENTE com um objeto JSON válido, sem texto antes ou depois e sem cercas de código. \
@@ -36,17 +38,37 @@ pub fn clamp_transcript(text: &str) -> String {
     )
 }
 
-pub fn build_user_prompt(transcript: &str, summary: Option<&str>, wanted: &Wanted, today: &str) -> String {
+/// What the parts of a long meeting already gave, for the title and the e-mail.
+pub fn agreed_block(tasks: &[TaskItem], decisions: &[String]) -> String {
+    let mut lines: Vec<String> = decisions.iter().map(|decision| format!("- Decisão: {decision}")).collect();
+    lines.extend(tasks.iter().map(|task| {
+        let owner = task.owner.as_deref().unwrap_or("sem responsável");
+        match task.due.as_deref() {
+            Some(due) => format!("- Tarefa: {} ({owner}, {due})", task.text),
+            None => format!("- Tarefa: {} ({owner})", task.text),
+        }
+    }));
+    lines.join("\n")
+}
+
+pub fn build_user_prompt(
+    transcript: &str,
+    summary: Option<&str>,
+    agreed: Option<&str>,
+    wanted: &Wanted,
+    meeting_day: NaiveDate,
+) -> String {
     let mut fields: Vec<&str> = Vec::new();
     let mut rules: Vec<&str> = Vec::new();
     if wanted.tasks {
         fields.push(
-            "\"tarefas\": [{\"texto\": \"verbo no infinitivo + o que fazer\", \"responsavel\": \"nome ou null\", \"prazo\": \"AAAA-MM-DD, expressão curta como 'sexta-feira' ou null\"}]",
+            "\"tarefas\": [{\"texto\": \"verbo no infinitivo + o que fazer\", \"responsavel\": \"nome ou null\", \"prazo\": \"como foi dito, por exemplo 'sexta-feira', 'dia 12' ou 'amanhã'; null se ninguém disse\"}]",
         );
         fields.push("\"decisoes\": [\"decisão tomada, em uma frase\"]");
         fields.push("\"pendencias\": [\"assunto em aberto ou dúvida sem resposta\"]");
         rules.push("Tarefa é algo que alguém se comprometeu a fazer; decisão é algo já definido; pendência é o que ficou sem resposta. Não repita o mesmo item em dois grupos. Use listas vazias se não houver nada.");
-        rules.push("Só preencha responsavel e prazo quando foram ditos; senão use null. Converta prazos relativos para data quando a data de hoje permitir.");
+        // The app does the date arithmetic: a local model got almost half of them wrong.
+        rules.push("Só preencha responsavel e prazo quando foram ditos; senão use null. Copie o prazo como foi dito, sem converter em data. Se o prazo mudou na conversa, vale o último combinado.");
     }
     if wanted.title_tags {
         fields.push("\"titulo\": \"título objetivo da reunião, até 8 palavras, sem data\"");
@@ -57,7 +79,7 @@ pub fn build_user_prompt(transcript: &str, summary: Option<&str>, wanted: &Wante
         rules.push("O e-mail é só um rascunho para o usuário revisar: não escreva destinatários, nem assine com nome inventado.");
     }
 
-    let mut prompt = format!("Data de hoje: {today}.\n\nDevolva este JSON (somente estes campos):\n{{\n  {}\n}}\n", fields.join(",\n  "));
+    let mut prompt = format!("Data da reunião: {}, {}.\n\nDevolva este JSON (somente estes campos):\n{{\n  {}\n}}\n", crate::workspace::tasks::weekday_name(meeting_day), meeting_day.format("%d/%m/%Y"), fields.join(",\n  "));
     for rule in rules {
         prompt.push_str("- ");
         prompt.push_str(rule);
@@ -67,6 +89,11 @@ pub fn build_user_prompt(transcript: &str, summary: Option<&str>, wanted: &Wante
         prompt.push_str("\n<resumo>\n");
         prompt.push_str(&head(summary, SUMMARY_CHARS));
         prompt.push_str("\n</resumo>\n");
+    }
+    if let Some(agreed) = agreed.filter(|agreed| !agreed.is_empty()) {
+        prompt.push_str("\n<combinados>\n");
+        prompt.push_str(agreed);
+        prompt.push_str("\n</combinados>\n");
     }
     prompt.push_str("\n<transcricao>\n");
     prompt.push_str(&clamp_transcript(transcript));
@@ -78,6 +105,10 @@ pub fn build_user_prompt(transcript: &str, summary: Option<&str>, wanted: &Wante
 mod tests {
     use super::*;
 
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()
+    }
+
     #[test]
     fn asks_only_for_wanted_fields() {
         let wanted = Wanted {
@@ -85,11 +116,11 @@ mod tests {
             title_tags: false,
             email: false,
         };
-        let prompt = build_user_prompt("Ana: vamos fechar.", None, &wanted, "2026-11-20");
+        let prompt = build_user_prompt("Ana: vamos fechar.", None, None, &wanted, day());
         assert!(prompt.contains("\"tarefas\""));
         assert!(!prompt.contains("\"titulo\""));
         assert!(!prompt.contains("\"email\""));
-        assert!(prompt.contains("2026-11-20"));
+        assert!(prompt.contains("sexta-feira, 20/11/2026"));
     }
 
     #[test]
@@ -105,7 +136,7 @@ mod tests {
     #[test]
     fn includes_summary_when_present() {
         let wanted = Wanted { tasks: true, title_tags: true, email: true };
-        let prompt = build_user_prompt("texto", Some("Resumo X"), &wanted, "2026-11-20");
+        let prompt = build_user_prompt("texto", Some("Resumo X"), None, &wanted, day());
         assert!(prompt.contains("<resumo>\nResumo X"));
     }
 }

@@ -334,6 +334,8 @@ pub(crate) async fn generate_summary(
             provider_name(provider),
             provider_name(&fb_provider)
         );
+        // The temperature was chosen for the primary model; the built-in ones have their own.
+        let temperature = temperature.filter(|_| fb_provider != LLMProvider::BuiltInAI);
         match generate_summary_once(
             client, &fb_provider, &entry.model, &entry.api_key, system_prompt, user_prompt,
             ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
@@ -403,6 +405,7 @@ async fn generate_summary_once(
             model_name,
             system_prompt,
             user_prompt,
+            temperature,
             cancellation_token,
         )
         .await

@@ -269,6 +269,14 @@ pub async fn meeting_exists(pool: &SqlitePool, meeting_id: &str) -> Result<bool,
     Ok(found.is_some())
 }
 
+/// The day the meeting happened, in the time zone of this computer.
+pub async fn meeting_day(pool: &SqlitePool, meeting_id: &str) -> Result<Option<chrono::NaiveDate>, sqlx::Error> {
+    let row = sqlx::query("SELECT created_at FROM meetings WHERE id = ?").bind(meeting_id).fetch_optional(pool).await?;
+    Ok(row
+        .and_then(|row| crate::workspace::row_datetime(&row, "created_at"))
+        .map(|created| crate::organize::local_time(created).date()))
+}
+
 pub async fn transcript_text(pool: &SqlitePool, meeting_id: &str) -> Result<String, sqlx::Error> {
     let rows = sqlx::query(
         "SELECT transcript, speaker, speaker_key, audio_start_time FROM transcripts

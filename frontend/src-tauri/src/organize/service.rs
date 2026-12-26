@@ -231,6 +231,42 @@ async fn ask_model<R: Runtime>(
         .map(|completion| completion.0)
 }
 
+/// The built-in model chosen for summaries. Without this, someone with the default setup and no
+/// Ollama had no AI in the task list, in the classification and in the questions.
+fn builtin_model<'a>(provider: &str, model: &'a str) -> Option<&'a str> {
+    let model = model.trim();
+    (matches!(provider, "builtin-ai" | "local-llama" | "localllama") && !model.is_empty()).then_some(model)
+}
+
+enum BuiltinError {
+    /// Out of time or cancelled.
+    Stopped(String),
+    /// Not downloaded, or it did not answer.
+    Failed(String),
+}
+
+async fn complete_with_builtin<R: Runtime>(
+    app: &AppHandle<R>,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    timeout: Duration,
+    cancel: Option<&CancellationToken>,
+) -> Result<String, BuiltinError> {
+    let app_data = app.path().app_data_dir().map_err(|error| BuiltinError::Failed(error.to_string()))?;
+    let temperature = crate::summary::summary_engine::models::faithful_temperature(model);
+    let request = crate::summary::summary_engine::generate_with_builtin(
+        &app_data, model, system_prompt, user_prompt, temperature, cancel,
+    );
+    match tokio::time::timeout(timeout, request).await {
+        Ok(Ok(text)) if !text.trim().is_empty() => Ok(text),
+        Ok(Ok(_)) => Err(BuiltinError::Failed("empty answer".to_string())),
+        Ok(Err(error)) if cancel.is_some_and(CancellationToken::is_cancelled) => Err(BuiltinError::Stopped(error.to_string())),
+        Ok(Err(error)) => Err(BuiltinError::Failed(error.to_string())),
+        Err(_) => Err(BuiltinError::Stopped("tempo esgotado".to_string())),
+    }
+}
+
 /// Runs one prompt on the provider configured for summaries (same routing as
 /// the classifier). Returns the text and whether it left this machine.
 pub(crate) async fn complete_text<R: Runtime>(
@@ -243,13 +279,24 @@ pub(crate) async fn complete_text<R: Runtime>(
 ) -> Result<(String, bool), String> {
     let hint = crate::live_assist::load_summary_hint(pool).await;
     let provider = hint.provider.trim().to_ascii_lowercase();
+    if let Some(model) = builtin_model(&provider, &hint.model) {
+        match complete_with_builtin(app, model, system_prompt, user_prompt, timeout, cancel).await {
+            Ok(text) => return Ok((text, false)),
+            // A second model would double the wait of someone who has already waited long enough.
+            Err(BuiltinError::Stopped(error)) => return Err(error),
+            Err(BuiltinError::Failed(error)) => {
+                log::warn!("Built-in AI could not answer ({}); trying Ollama", clamp_chars(&error, 160));
+            }
+        }
+    }
     let uses_summary_model = matches!(
         provider.as_str(),
         "ollama" | "openai" | "claude" | "groq" | "openrouter" | "custom-openai" | crate::meetily_plus::PROVIDER
     );
     // Same rule as live assist: a cloud summary provider is used as configured;
-    // anything else goes to local Ollama. With Ollama as the summary provider
-    // the summary model is used; with the built-in model, the live-assist one.
+    // the built-in model answers above; anything else goes to local Ollama. With
+    // Ollama as the summary provider the summary model is used, otherwise the
+    // live-assist one.
     let model = if uses_summary_model {
         String::new()
     } else {
@@ -843,6 +890,14 @@ mod tests {
             category: "Cliente".into(),
             tags: vec!["custos".into()],
         }
+    }
+
+    #[test]
+    fn the_built_in_model_of_the_summary_also_answers_tasks_and_questions() {
+        assert_eq!(builtin_model("builtin-ai", "qwen3.5:4b"), Some("qwen3.5:4b"));
+        assert_eq!(builtin_model("builtin-ai", " "), None);
+        assert_eq!(builtin_model("ollama", "llama3.2"), None);
+        assert_eq!(builtin_model("openai", "gpt"), None);
     }
 
     #[test]

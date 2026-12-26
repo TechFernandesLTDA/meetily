@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/Meetily-6.png" width="520" alt="Meetily Live Plus" />
+  <img src="docs/banner.png" width="640" alt="Meetily Live Plus" />
   <h1>Meetily Live Plus</h1>
   <p><b>Grava, transcreve e resume reuniões no seu computador, com ajuda ao vivo durante a conversa.</b></p>
   <p>
@@ -37,7 +37,7 @@
 Tudo o que usa IA na nuvem vem desligado. Sem nenhuma chave configurada, o app funciona só com os modelos locais.
 
 <p align="center">
-  <img src="docs/home.png" width="650" alt="Tela inicial com a transcrição ao vivo" />
+  <img src="docs/conversa.png" width="720" alt="Conversa de uma reunião de exemplo, com as suas falas em pêssego" />
 </p>
 
 ## Baixar e instalar
@@ -78,12 +78,8 @@ Observações:
 - Áudio, transcrições e resumos ficam no seu computador.
 - O texto da transcrição só sai da máquina se você escolher um provedor na nuvem para o resumo ou para a ajuda ao vivo. A tela avisa quando isso acontece.
 - Se o provedor principal roda local, o app nunca usa um provedor reserva na nuvem.
-- As chaves de API ficam nas configurações locais do app e não aparecem nos registros.
+- As chaves de API ficam no cofre do sistema (Keychain no Mac, Gerenciador de Credenciais no Windows, Secret Service no Linux) e não aparecem nos registros. Sem cofre disponível, ficam no banco local do app.
 - Nenhum serviço pago vem configurado e nenhuma chave vem incluída no app.
-
-<p align="center">
-  <img src="docs/settings.png" width="650" alt="Configurações de transcrição e armazenamento" />
-</p>
 
 ## Recursos
 
@@ -101,7 +97,7 @@ Observações:
 - Provedores: Ollama, modelo embutido, Anthropic, OpenAI, OpenRouter, Groq e servidor compatível com OpenAI. Cada provedor tem "Testar conexão", que não gasta créditos, e lista de provedores reserva.
 
 <p align="center">
-  <img src="docs/summary.png" width="650" alt="Resumo da reunião" />
+  <img src="docs/resumo.png" width="720" alt="Resumo de uma reunião de exemplo, com decisões e tarefas" />
 </p>
 
 ### Ajuda ao vivo

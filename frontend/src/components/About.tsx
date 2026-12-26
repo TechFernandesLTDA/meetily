@@ -53,14 +53,14 @@ export function About() {
             <div className="text-center">
                 <div className="mb-3">
                     <Image
-                        src="icon_128x128.png"
-                        alt="Logo do Meetily Live Plus"
+                        src="/icon_128x128.png"
+                        alt=""
                         width={64}
                         height={64}
                         className="mx-auto"
                     />
                 </div>
-                {/* <h1 className="text-xl font-bold text-foreground">Meetily</h1> */}
+                <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Meetily Live Plus</h1>
                 <span className="text-sm text-muted-foreground"> v{currentVersion}</span>
                 <p className="text-base text-muted-foreground mt-1">
                     Notas e resumos em tempo real, feitos no seu computador.

@@ -274,6 +274,26 @@ fn get_default_gpu_layers(model_path: &PathBuf, context_size: u32) -> u32 {
     calculate_gpu_layers(model_path, estimated_layers, vram, context_size)
 }
 
+/// Prompt tokens decoded at a time.
+const PROMPT_BATCH: u32 = 2048;
+/// The context grows in steps of this size.
+const CONTEXT_STEP: u32 = 256;
+
+/// Context for one request: what the prompt and the answer need, up to the model's limit.
+/// Reserving the limit (32k tokens) for a meeting title took 1 GB more and 4 times longer.
+fn context_tokens(prompt_tokens: usize, max_tokens: i32, limit: u32) -> Result<u32> {
+    let prompt = u32::try_from(prompt_tokens).unwrap_or(u32::MAX);
+    if prompt == 0 {
+        anyhow::bail!("the prompt is empty");
+    }
+    if prompt >= limit {
+        anyhow::bail!("the prompt has {prompt} tokens and the model reads at most {limit}");
+    }
+    let wanted = prompt.saturating_add(max_tokens.max(1) as u32);
+    let steps = wanted.div_ceil(CONTEXT_STEP).max(2);
+    Ok(steps.saturating_mul(CONTEXT_STEP).min(limit))
+}
+
 // ============================================================================
 // Model State Management
 // ============================================================================
@@ -364,11 +384,15 @@ impl ModelState {
             })
             .unwrap_or(2);
 
+        let tokens_list = model
+            .str_to_token(&prompt, AddBos::Always)
+            .with_context(|| "failed to tokenize prompt")?;
+        eprintln!("📝 Tokenized prompt: {} tokens", tokens_list.len());
+
+        let n_ctx = context_tokens(tokens_list.len(), max_tokens, self.context_size)?;
         let ctx_params = LlamaContextParams::default()
-            .with_n_ctx(Some(
-                NonZeroU32::new(self.context_size).context("Invalid ctx size")?,
-            ))
-            .with_n_batch(self.context_size)
+            .with_n_ctx(Some(NonZeroU32::new(n_ctx).context("Invalid ctx size")?))
+            .with_n_batch(PROMPT_BATCH.min(n_ctx))
             .with_n_threads(threads)
             .with_n_threads_batch(threads);
 
@@ -376,28 +400,21 @@ impl ModelState {
             .new_context(&self.backend, ctx_params)
             .context("unable to create the llama_context")?;
 
-        let tokens_list = model
-            .str_to_token(&prompt, AddBos::Always)
-            .with_context(|| "failed to tokenize prompt")?;
-
-        eprintln!("📝 Tokenized prompt: {} tokens", tokens_list.len());
-
-        // Use context size for batch capacity to handle long prompts
-        let batch_size = self.context_size as usize;
+        let batch_size = PROMPT_BATCH.min(n_ctx) as usize;
         let mut batch = LlamaBatch::new(batch_size, 1);
-
-        let last_index: i32 = (tokens_list.len() - 1) as i32;
-        for (i, token) in (0_i32..).zip(tokens_list.into_iter()) {
-            let is_last = i == last_index;
-            batch
-                .add(token, i, &[0], is_last)
-                .context("Failed to add token to batch")?;
+        let n_prompt_tokens = tokens_list.len() as i32;
+        for (part, tokens) in tokens_list.chunks(batch_size).enumerate() {
+            batch.clear();
+            for (offset, token) in tokens.iter().enumerate() {
+                let position = (part * batch_size + offset) as i32;
+                batch
+                    .add(*token, position, &[0], position == n_prompt_tokens - 1)
+                    .context("Failed to add token to batch")?;
+            }
+            ctx.decode(&mut batch).context("llama_decode() failed")?;
         }
-
-        ctx.decode(&mut batch).context("llama_decode() failed")?;
         let prompt_time = start_time.elapsed();
 
-        let n_prompt_tokens = batch.n_tokens();
         let mut n_cur = n_prompt_tokens;
         let mut decoder = encoding_rs::UTF_8.new_decoder();
         let mut output = String::new();
@@ -453,9 +470,15 @@ impl ModelState {
                 eprintln!("✓ Reached max_tokens limit");
                 break;
             }
+            // Going past the end fails the whole request; what was written is worth keeping.
+            if n_cur >= n_ctx as i32 {
+                eprintln!("⚠️ Reached the end of the context ({} tokens)", n_ctx);
+                break;
+            }
 
+            // `sample` already accepts the token. Accepting it again counted it twice in the
+            // penalties, and halved the tokens they look back at.
             let token = sampler.as_mut().sample(&ctx, batch.n_tokens() - 1);
-            sampler.as_mut().accept(token);
 
             if model.is_eog_token(token) {
                 eprintln!(
@@ -676,6 +699,16 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_context_fits_the_request_and_never_passes_the_limit() {
+        assert_eq!(context_tokens(50, 512, 32_768).unwrap(), 768);
+        assert_eq!(context_tokens(10, 1, 32_768).unwrap(), 512);
+        assert_eq!(context_tokens(28_000, 4096, 32_768).unwrap(), 32_256);
+        assert_eq!(context_tokens(32_000, 4096, 32_768).unwrap(), 32_768);
+        assert!(context_tokens(32_768, 4096, 32_768).is_err());
+        assert!(context_tokens(0, 10, 2048).is_err());
+    }
 
     #[test]
     fn generate_request_defaults_penalties_when_omitted() {

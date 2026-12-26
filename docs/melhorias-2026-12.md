@@ -7,7 +7,7 @@ Regra de contagem:
 - uma tentativa de parâmetro na GPU não é melhoria: conta só o valor que ganhou no conjunto de confirmação;
 - repetições do mesmo conserto aparecem com o tipo e o número de lugares, para o total não enganar.
 
-## Complexas (4 de 10)
+## Complexas (8 de 10)
 
 | # | O que muda | Prova |
 | --- | --- | --- |
@@ -15,8 +15,16 @@ Regra de contagem:
 | C2 | **Segunda escuta.** Quando o Parakeet não tem certeza de um trecho (confiança abaixo de 0,85), o Whisper large-v3-turbo refaz, ao vivo, na importação e na nova transcrição. Só em computador do nível mais alto (16 GB ou mais, Metal ou CUDA), com um modelo turbo já instalado, idioma conhecido e memória livre; ao vivo, cede a vez quando a fila cresce. Nada é baixado. | Áudios fora da escolha do limite, FLEURS pt_br. Vozes ao fundo (110): Parakeet v3 de 32,8% para 20,7% de erro, TAGARELA de 42,0% para 21,6%. Ruído (70): v3 de 13,3% para 8,3%, TAGARELA de 13,3% para 9,9%. Fala limpa (50): igual. Sem fala (100): 4 textos inventados antes e depois no v3; 30 e 31 no TAGARELA. No código do app, com os modelos reais e o v3 (`real_models_second_pass`): vozes 37,9% → 21,7% (30), ruído 15,7% → 7,3% (25), sem fala 0 → 1 texto (25). |
 | C3 | **Chaves de API no cofre do sistema** (Keychain, Gerenciador de Credenciais, Secret Service), inclusive a do Jev e as já salvas, que mudam sozinhas. Cada chave só sai do banco depois de relida no cofre; sem cofre, continua no banco. | `keys_of_earlier_versions_move_to_the_vault_and_leave_the_file` (procura os bytes no arquivo), `a_vault_that_refuses_leaves_the_key_in_the_database`, ida e volta no Keychain real. Windows e Linux não foram testados. |
 | C4 | **Meetily Plus como provedor próprio**, escondido na 1.9.0 (`MEETILY_PLUS_AVAILABLE`) até haver provedor de IA escolhido e pedido de consentimento: o Rust fala com o servidor e a tela não vê a chave; o servidor do usuário não é mais apagado; o teste grátis usa o hash do identificador do computador; cada pedido leva uma referência anônima da reunião, porque sem ela o servidor contava por hora do relógio. | Testes em `meetily_plus.rs` e `meetily-plus-card.test.tsx`; cartão conferido na interface compilada com respostas simuladas. Nenhum pedido real foi feito ao servidor. |
+| C5 | **Resumo escrito direto em português.** Antes, a reunião em português era resumida em inglês e traduzida de volta, em duas gerações, e isso mudava sentidos ("fechar o contrato" virou "encerrar o contrato"). Vale para a IA local Qwen 3.5 4B, o único modelo medido; os outros seguem o caminho antigo. | 14 reuniões sintéticas com gabarito, 6 na escolha e 8 novas na confirmação (`scripts/qualidade/resumo_grade.py`). Nas 8 novas: tarefas certas de 23 para 29 em 32, decisões de 13 para 16 em 16, valores de 14 para 16 em 16, trocas de sentido de 3 para 0, nada inventado e 36,2 → 17,8 s por reunião (M5 Pro). A temperatura 0,1 entrou porque com 0,5 apareceram 2 detalhes inventados. Falta medir em reunião real. |
+| C6 | **Tarefas com o prazo certo e reunião longa lida inteira.** O modelo diz o prazo como foi falado e o app faz a conta, a partir do dia da reunião (antes, do dia em que o piloto rodava). O conversor passou a entender "dia 12", "5 de janeiro" e "daqui a duas semanas". Reunião longa é lida em partes; antes, só o começo e o fim. A mesma tarefa em duas partes vira uma, com o último prazo. Vale no piloto automático e na lista de tarefas. | `scripts/qualidade/autopiloto_grade.py`, Qwen 3.5 4B, na confirmação. Curtas (8 reuniões): data certa de 9 para 32 em 32 tarefas. Longas, de cerca de uma hora (5): tarefas achadas de 12 para 17 em 20, com data certa de 3 para 17, decisões de 5 para 10 em 10; 24,9 → 39,3 s por reunião. Medido no pedido do piloto. A lista de tarefas usa as mesmas regras e foi conferida com o modelo real em uma reunião inventada (`real_builtin_model_lists_tasks_with_the_right_dates`). Com provedor pago, a reunião longa passa a gastar mais, porque o meio também é enviado. |
+| C7 | **IA embutida nas tarefas, na classificação e no "Perguntar às reuniões".** Quem usava a IA do próprio app, que é o padrão, e não tinha Ollama ficava sem IA nas três; a tela de perguntas dizia usar a IA embutida e falhava. Agora ela responde, e o Ollama fica de reserva. | `the_built_in_model_of_the_summary_also_answers_tasks_and_questions` e o mesmo teste com o modelo real. Classificação e perguntas não tiveram medição de qualidade própria. |
+| C8 | **Identidade Duas vozes.** Ícones de todos os tamanhos a partir de um desenho só, nome, cores e as duas vozes na Conversa e na Transcrição, no claro e no escuro. | `speaker-colors.test.ts` e `logo-doodle.test.tsx`; interface compilada com reunião de exemplo; tela inicial vista no app aberto no Mac. Ícone na barra de tarefas do Windows e no Linux não foi visto. |
 
-## Modelos (9 de 200)
+### Em confirmação
+
+- **Modelo de resumo Tech Fernandes.** Dados e treino em `scripts/treino`: a ficha de fatos vem antes da conversa, então o gabarito é verificável; a prova usa assuntos, nomes e clientes que o treino não vê. Falta GPU livre.
+
+## Modelos (12 de 200)
 
 | # | Mudança | Antes | Depois | Prova |
 | --- | --- | --- | --- | --- |
@@ -26,13 +34,16 @@ Regra de contagem:
 | M4 | `max_len = 200` | cortava entre dois tokens, até dentro de palavra ou letra acentuada | sem corte | leitura do whisper.cpp 1.7.1 e medição local |
 | M5 | Repetição legítima | "não, não" e "tá bom, tá bom" perdiam uma parte | só laços são cortados (4 vezes uma palavra, 3 vezes uma frase) | `what_people_repeat_is_kept_and_loops_are_not` |
 | M6 | Frases inventadas em inglês | o trecho inteiro sumia se alguém dissesse "applause" | só some quando é o texto todo | mesmo teste |
-| M7 | Whisper no nível mais alto (16 GB ou mais, Metal ou CUDA) | o app pedia 3 candidatos e o whisper.cpp usava 1, por causa da temperatura | 5 candidatos, temperatura 0 | vozes ao fundo, turbo q5_0: WER de 24,7% para 21,9% na escolha (120 áudios, T4) e de 21,7% para 18,6% na confirmação (110 áudios novos; IC95 da diferença de -5,4 a -1,1). Sem perda com ruído e em trechos longos. Custo no M5 Pro, trecho de 28 s: turbo 0,8 → 1,0 s; large-v3 1,2 → 2,2 s |
-| M8 | Whisper no nível mais baixo | temperatura 0,4, com sorteio | temperatura 0 | trechos longos, só na escolha (227 áudios): WER de 4,40% para 3,84%. Falta confirmar em áudio novo |
+| M7 | Whisper no nível mais alto (16 GB ou mais, Metal ou CUDA) | o app pedia 3 candidatos e o whisper.cpp usava 1, por causa da temperatura | 5 candidatos, temperatura 0 | vozes ao fundo, turbo q5_0: WER de 24,7% para 21,9% na escolha (120 áudios, T4) e de 21,7% para 18,6% na confirmação (110 áudios novos; IC95 da diferença de -5,4 a -1,1). Sem perda com ruído e em trechos longos. Custo no M5 Pro, trecho de 28 s: turbo 0,8 → 1,0 s; large-v3 1,2 → 2,2 s. *small* (contra a busca gulosa): ruído de 17,5% para 15,5% (IC95 de -3,6 a -0,6), vozes ao fundo sem diferença. **O *medium* fica de fora**: vozes ao fundo sem ganho (19,0% contra 24,1%, com um áudio em repetição) e 50% mais lento. *large-v3* q5_0: vozes de 17,4% para 15,8% (IC95 de -3,5 a +0,3) e ruído de 6,5% para 6,2%, sem diferença significativa. |
+| M8 | Whisper fora do nível mais alto | temperatura de 0,2 a 0,4, com sorteio | busca gulosa, temperatura 0 | turbo, trechos longos (227, só na escolha): 4,40% → 3,84% contra o ajuste antigo do nível mais baixo. *small*, ruído (70): 17,5%, igual ao melhor ajuste antigo (17,5%) e melhor que o do nível mais baixo (19,6%). *small*, vozes ao fundo (110): 27,2%, contra 28,3% do melhor ajuste antigo e 31,1% do nível mais baixo. *small*, trechos longos (40): 7,6%, contra 8,0% e 8,3%; a primeira versão dava 15,1%. *base*, ruído (70): sem diferença significativa. **A primeira versão deste item (commit b09302a) piorou o *small* para 20,6%**, porque usava busca em feixe com 1 candidato, que não é o mesmo que busca gulosa; só o turbo tinha sido medido |
+| M10 | Memória e tempo da IA local de resumo | todo pedido reservava 32 mil tokens de contexto | reserva só o necessário | um título: pico de 1,32 → 0,39 GB e 1,04 → 0,29 s (Qwen 3.5 4B, M5 Pro) |
+| M11 | Resumo que passava do fim do contexto | o texto inteiro se perdia ("failed to eval") | volta o que foi escrito; uma transcrição maior que o limite dá um erro claro | medido com contexto de 512 e `the_context_fits_the_request_and_never_passes_the_limit` |
+| M12 | Penalidade de repetição da IA local | cada token contava duas vezes | conta uma; alcance ajustado para manter o texto como era | documentação e código do llama.cpp |
 | M9 | Texto inventado pelo Whisper sem ninguém falando | o filtro só conhecia frases em inglês; em 100 áudios sem fala, 99 tinham texto ("E aí", "Legenda por Sônia Ruberti") | créditos de legenda em português e trechos de 3 s ou mais com menos de meia palavra por segundo são descartados | sobra texto em 12 de 100; das 220 falas medidas, 2 seriam apagadas, e as duas já estavam erradas |
 
-Os testes usaram o turbo q5_0; os outros modelos Whisper recebem a mesma mudança sem medição própria.
+Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. Eles seguem o ajuste do modelo medido mais próximo.
 
-## Micromelhorias (277 lugares, 12 tipos)
+## Micromelhorias (284 lugares, 16 tipos)
 
 | Tipo | Lugares | Prova |
 | --- | --- | --- |
@@ -47,10 +58,16 @@ Os testes usaram o turbo q5_0; os outros modelos Whisper recebem a mesma mudanç
 | Controle sem nome para leitor de tela (interruptores e seletores) | 8 | nenhuma das 9 abas de Configurações tem controle sem nome |
 | Botão do logo com nome em inglês | 2 | `logo-doodle.test.tsx` |
 | Texto da tela Sobre que prometia "Sem nuvem" | 1 | leitura |
+| Conselho de instalar dispositivo de áudio virtual (BlackHole), que o app não usa desde o macOS 14.2 | 2 | padrão de captura em `backend_config.rs` |
+| Boas-vindas que prometiam que nada sai do computador, mesmo com IA na nuvem | 3 | leitura; tela vista no app |
+| Alerta da ajuda ao vivo sem versão para o tema escuro | 1 | leitura do CSS |
+| Nome técnico do provedor ("builtin-ai") na tela de perguntas | 1 | leitura |
 | Trava que derrubava as ações seguintes depois de uma falha, inclusive parar e salvar a gravação | 152 | `a_panic_while_holding_the_lock_does_not_block_the_next_user` |
 
 ## Hipóteses que a medição derrubou
 
+- **"O que vale para o turbo vale para os outros."** Errado duas vezes: a busca em feixe com 1 candidato piorou o *small*, e a de 5 não ajuda o *medium*. Agora o ajuste é por modelo, e o resumo direto só vale no modelo medido.
+- **"Dar um calendário ao modelo resolve as datas."** Acertou 12 de 16; a conta no app acertou as 16.
 - **"O feixe não ajuda."** Foi o que 120 áudios limpos indicaram (4,37% contra 4,05%). Em áudio difícil o resultado se inverteu e virou o item M7.
 - **3 candidatos no Whisper.** Foi o melhor na escolha (21,1%), mas não se confirmou nos áudios novos (diferença de -1,1, IC95 de -3,5 a +1,3). Não entrou.
 - **Decodificação do Parakeet pt-BR.** Em 40 áudios por condição (ruído, vozes ao fundo, fala baixa), mais emissões por quadro e penalidade do vazio não ajudaram, e a penalidade piorou. Os valores atuais ficam. Meio segundo de silêncio no fim reduziu o WER com ruído de 24,2% para 22,8% (IC95 de -2,87 a 0,00), mas não nas outras duas: precisa de mais áudio.

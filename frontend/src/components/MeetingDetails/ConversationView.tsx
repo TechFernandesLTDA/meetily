@@ -76,7 +76,7 @@ function SpeakerPicker({ turn, color, choices, onRename }: {
       ariaLabel={`${turn.speaker}${turn.uncertain ? ', voz não identificada' : ''}. Dizer quem é esta voz`}
       triggerClassName={cn(
         'text-xs font-semibold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
-        turn.mine && 'text-primary',
+        turn.mine && 'text-voice-you',
         turn.uncertain && 'font-medium italic text-muted-foreground',
       )}
       triggerStyle={turn.mine || turn.uncertain ? undefined : speakerColorStyle(color)}
@@ -98,7 +98,7 @@ function Bubble({ turn, color, choices, onRename }: {
       <div
         className={cn(
           'max-w-[85%] rounded-2xl px-3 py-2 shadow-sm',
-          turn.mine ? 'rounded-br-md bg-primary/15' : 'rounded-bl-md border bg-card',
+          turn.mine ? 'rounded-br-md bg-voice-you-soft' : 'rounded-bl-md border bg-card',
           !turn.mine && !turn.uncertain && color && 'border-l-[3px]',
         )}
         style={!turn.mine && !turn.uncertain && color ? { borderLeftColor: `hsl(var(--speaker-${color}))` } : undefined}

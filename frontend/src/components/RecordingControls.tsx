@@ -133,7 +133,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       } else if (errorMsg.includes('system audio') || errorMsg.includes('speaker') || errorMsg.includes('output')) {
         setDeviceError({
           title: 'Áudio do sistema indisponível',
-          message: 'Não foi possível capturar o áudio do sistema. Confira se:\n• Há um dispositivo de áudio virtual instalado (como o BlackHole)\n• O app tem permissão de gravação de tela (macOS)\n• O áudio do sistema está configurado corretamente'
+          message: 'Não foi possível capturar o áudio do sistema. Confira se:\n• O app tem permissão de Gravação de Tela e Áudio do Sistema (macOS)\n• O dispositivo escolhido nas Configurações ainda está conectado'
         });
       } else if (errorMsg.includes('permission')) {
         setDeviceError({

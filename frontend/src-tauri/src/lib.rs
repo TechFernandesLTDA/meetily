@@ -68,6 +68,7 @@ pub(crate) mod sync_ext;
 pub(crate) mod secrets;
 pub mod meetily_plus;
 pub mod transcript_hygiene;
+pub mod transcript_parts;
 pub mod tray;
 pub mod utils;
 pub mod whisper_engine;

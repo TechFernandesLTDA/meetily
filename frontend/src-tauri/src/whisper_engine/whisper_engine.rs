@@ -77,6 +77,26 @@ fn whisper_thread_count(max_threads: Option<usize>, cpu_cores: usize) -> i32 {
         .min(cpu_cores) as i32
 }
 
+/// One candidate means plain greedy decoding. Beam search with a single beam is not the same
+/// in whisper.cpp: with the small model it raised the word error rate from 17.5% to 20.6%.
+fn sampling_strategy(beam_size: usize) -> SamplingStrategy {
+    if beam_size > 1 {
+        SamplingStrategy::BeamSearch { beam_size: beam_size as i32, patience: 1.0 }
+    } else {
+        SamplingStrategy::Greedy { best_of: 1 }
+    }
+}
+
+/// Beam search pays off only where it was measured. On `medium` it did not lower the word error
+/// rate over voices in the background, took 50% longer and fell into a loop once, so that model
+/// stays greedy even on the fastest computers. See `docs/melhorias-2026-12.md`.
+fn beam_size_for(model: Option<&str>, tier_beam_size: usize) -> usize {
+    match model {
+        Some(name) if name.starts_with("medium") => 1,
+        _ => tier_beam_size,
+    }
+}
+
 /// Geometric mean of the token probabilities (0 to 1), or 0 without text. One doubtful
 /// word lowers it more than an arithmetic mean would.
 fn mean_token_probability(probabilities: Vec<f32>) -> f32 {
@@ -396,7 +416,7 @@ impl WhisperEngine {
 
                 log::info!("Successfully loaded model: {} with {} (Performance Tier: {:?}, Beam Size: {}, Threads: {:?})",
                           model_name, acceleration_status, hardware_profile.performance_tier,
-                          adaptive_config.beam_size, adaptive_config.max_threads);
+                          beam_size_for(Some(model_name), adaptive_config.beam_size), adaptive_config.max_threads);
                 Ok(())
             },
             ModelStatus::Missing => {
@@ -639,10 +659,8 @@ impl WhisperEngine {
         let adaptive_config = hardware_profile.get_whisper_config();
 
         // ADAPTIVE parameters - optimized for current hardware
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: adaptive_config.beam_size as i32,
-            patience: 1.0
-        });
+        let beam_size = beam_size_for(self.current_model.read().await.as_deref(), adaptive_config.beam_size);
+        let mut params = FullParams::new(sampling_strategy(beam_size));
 
         // Configure with adaptive settings
         // If language is "auto" or None, use automatic language detection (pass None)
@@ -723,10 +741,8 @@ impl WhisperEngine {
             .ok_or_else(|| anyhow!("No model loaded. Please load a model first."))?;
         let hardware_profile = crate::audio::HardwareProfile::detect();
         let adaptive_config = hardware_profile.get_whisper_config();
-        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
-            beam_size: adaptive_config.beam_size as i32,
-            patience: 1.0,
-        });
+        let beam_size = beam_size_for(self.current_model.read().await.as_deref(), adaptive_config.beam_size);
+        let mut params = FullParams::new(sampling_strategy(beam_size));
 
         let (language_code, should_translate) = match language.as_deref() {
             Some("auto") | None => (None, false),
@@ -1246,6 +1262,17 @@ mod tests {
         assert_eq!(keep("Sim.", 1.1), "Sim.");
         assert_eq!(keep("Tá bom.", 2.9), "Tá bom.");
         assert_eq!(keep("Então, é, eu acho que sim.", 6.0), "Então, é, eu acho que sim.");
+    }
+
+    #[test]
+    fn a_single_candidate_is_greedy_and_never_a_beam_of_one() {
+        assert!(matches!(sampling_strategy(1), SamplingStrategy::Greedy { best_of: 1 }));
+        assert!(matches!(sampling_strategy(0), SamplingStrategy::Greedy { best_of: 1 }));
+        assert!(matches!(sampling_strategy(5), SamplingStrategy::BeamSearch { beam_size: 5, .. }));
+        for (model, beam) in [("medium-q5_0", 1), ("medium", 1), ("small-q5_1", 5), ("large-v3-turbo-q5_0", 5)] {
+            assert_eq!(beam_size_for(Some(model), 5), beam, "{model}");
+        }
+        assert_eq!(beam_size_for(Some("small-q5_1"), 1), 1);
     }
 
     #[test]

@@ -14,10 +14,10 @@ const ICONS: Record<SmartAlertKind, typeof HelpCircle> = {
 };
 
 const TONES: Record<SmartAlertKind, string> = {
-  pergunta: 'border-blue-200 bg-blue-50 text-blue-900',
-  decisao: 'border-emerald-200 bg-emerald-50 text-emerald-900',
-  tarefa: 'border-violet-200 bg-violet-50 text-violet-900',
-  divergencia: 'border-amber-300 bg-amber-50 text-amber-900',
+  pergunta: 'border-voice-you/25 bg-voice-you-soft text-voice-you',
+  decisao: 'border-success/25 bg-success-soft text-success',
+  tarefa: 'border-brand/25 bg-brand-soft text-brand',
+  divergencia: 'border-warning/30 bg-warning-soft text-warning',
 };
 
 function AlertCard({ alert, onDismiss, canAnswer }: { alert: SmartAlert; onDismiss: () => void; canAnswer: boolean }) {

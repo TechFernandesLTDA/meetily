@@ -46,7 +46,7 @@ def main():
         refs[k] = normalizar(t)
 
     erros, ms, vazios = (collections.defaultdict(dict) for _ in range(3))
-    for linha in open(a.saida, encoding="utf-8"):
+    for linha in open(a.saida, encoding="utf-8", errors="replace"):
         if not linha.endswith("}\n"):
             continue  # última linha de uma medição ainda em andamento
         d = json.loads(linha)

@@ -26,8 +26,6 @@ const MAX_OWNER_CHARS: usize = 60;
 const MAX_DUE_CHARS: usize = 40;
 const MAX_EVIDENCE_CHARS: usize = 200;
 const MIN_TRANSCRIPT_WORDS: usize = 40;
-const HEAD_CHARS: usize = 16_000;
-const TAIL_CHARS: usize = 8_000;
 const LLM_TIMEOUT: Duration = Duration::from_secs(240);
 
 static GENERATE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -169,6 +167,94 @@ fn last_day_of_month(date: NaiveDate) -> NaiveDate {
     NaiveDate::from_ymd_opt(year, month, 1).map(|first| first - ChronoDuration::days(1)).unwrap_or(date)
 }
 
+fn month_from(word: &str) -> Option<u32> {
+    const MONTHS: [&str; 12] = [
+        "janeiro", "fevereiro", "marco", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+        "novembro", "dezembro",
+    ];
+    MONTHS.iter().position(|month| *month == word).map(|index| index as u32 + 1)
+}
+
+fn small_number(word: &str) -> Option<u32> {
+    Some(match word {
+        "um" | "uma" => 1,
+        "dois" | "duas" => 2,
+        "tres" => 3,
+        "quatro" => 4,
+        "cinco" => 5,
+        "seis" => 6,
+        "sete" => 7,
+        "oito" => 8,
+        "nove" => 9,
+        "dez" => 10,
+        "quinze" => 15,
+        "vinte" => 20,
+        "trinta" => 30,
+        _ => return word.parse().ok().filter(|number| (1..=99).contains(number)),
+    })
+}
+
+/// "dia 12", "dia 5 de janeiro", "20 de março". Sem mês, vale o próximo dia com esse número.
+fn day_of_month(words: &[&str], base: NaiveDate) -> Option<NaiveDate> {
+    let day_at = |index: usize| words.get(index)?.trim_end_matches(['o', 'º']).parse::<u32>().ok().filter(|day| (1..=31).contains(day));
+    for index in 0..words.len() {
+        let Some(day) = day_at(index) else { continue };
+        let month = (words.get(index + 1) == Some(&"de")).then(|| words.get(index + 2).and_then(|word| month_from(word))).flatten();
+        if let Some(month) = month {
+            let year = words.get(index + 4).and_then(|word| word.parse::<i32>().ok()).filter(|year| (2000..2200).contains(year));
+            if let Some(year) = year {
+                return NaiveDate::from_ymd_opt(year, month, day);
+            }
+            let date = NaiveDate::from_ymd_opt(base.year(), month, day)?;
+            return if date < base - ChronoDuration::days(31) {
+                NaiveDate::from_ymd_opt(base.year() + 1, month, day)
+            } else {
+                Some(date)
+            };
+        }
+        if index == 0 || words[index - 1] != "dia" {
+            continue;
+        }
+        // Mês sem esse dia ("dia 31" dito em novembro) passa para o seguinte.
+        return (0..=2).find_map(|ahead| {
+            let month0 = base.month0() + ahead;
+            NaiveDate::from_ymd_opt(base.year() + (month0 / 12) as i32, month0 % 12 + 1, day).filter(|date| *date >= base)
+        });
+    }
+    None
+}
+
+/// "em 3 dias", "daqui a duas semanas", "em um mês".
+fn days_ahead(words: &[&str], base: NaiveDate) -> Option<NaiveDate> {
+    words.windows(3).find_map(|window| {
+        if !matches!(window[0], "em" | "a" | "daqui" | "dentro" | "de") {
+            return None;
+        }
+        let count = small_number(window[1])? as i64;
+        match window[2] {
+            "dia" | "dias" => Some(base + ChronoDuration::days(count)),
+            "semana" | "semanas" => Some(base + ChronoDuration::days(7 * count)),
+            "mes" | "meses" => base.checked_add_months(chrono::Months::new(count as u32)),
+            _ => None,
+        }
+    })
+}
+
+/// O prazo como foi dito, com a data ao lado: "sexta-feira (11/12)".
+pub fn due_with_date(due: &str, base: NaiveDate) -> String {
+    // A tela já escreve "até" antes do prazo.
+    let due = due.trim();
+    let due = due.strip_prefix("até ").or_else(|| due.strip_prefix("Até ")).unwrap_or(due);
+    match resolve_due(due, base) {
+        Some(_) if due.contains('/') => due.to_string(),
+        // O modelo devolveu a data pronta: mostra do jeito que se lê.
+        Some(date) if NaiveDate::parse_from_str(due.trim(), "%Y-%m-%d").is_ok() => date.format("%d/%m/%Y").to_string(),
+        Some(date) if date.year() == base.year() => format!("{due} ({})", date.format("%d/%m")),
+        Some(date) => format!("{due} ({})", date.format("%d/%m/%Y")),
+        None => due.to_string(),
+    }
+}
+
 /// Transforma "até sexta", "amanhã", "15/12" em data, a partir do dia da
 /// reunião. Devolve `None` quando o texto não permite calcular.
 pub fn resolve_due(text: &str, base: NaiveDate) -> Option<NaiveDate> {
@@ -217,6 +303,12 @@ pub fn resolve_due(text: &str, base: NaiveDate) -> Option<NaiveDate> {
     }
     if words.contains(&"hoje") {
         return Some(base);
+    }
+    if let Some(date) = day_of_month(&words, base) {
+        return Some(date);
+    }
+    if let Some(date) = days_ahead(&words, base) {
+        return Some(date);
     }
     let next_week = has("semana que vem") || has("proxima semana");
     if let Some(weekday) = words.iter().find_map(|word| weekday_from(word)) {
@@ -285,9 +377,16 @@ pub fn parse_tasks(raw: &str, mine: &[String], base: NaiveDate) -> Result<Vec<Ne
         }
         let owner = optional(field(item, &["responsavel", "responsável", "owner", "dono"]), MAX_OWNER_CHARS);
         let due = optional(field(item, &["prazo", "due"]), MAX_DUE_CHARS);
-        let due_date = optional(field(item, &["data", "date"]), 12)
-            .and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok())
-            .or_else(|| due.as_deref().and_then(|due| resolve_due(due, base)))
+        // A conta é do app: um modelo local errou a data em quase metade dos prazos
+        // relativos ("sexta", "dia 12"). A dele só vale quando o texto não permite calcular.
+        let due_date = due
+            .as_deref()
+            .and_then(|due| resolve_due(due, base))
+            .or_else(|| {
+                optional(field(item, &["data", "date"]), 12)
+                    .and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok())
+                    .filter(|date| *date >= base)
+            })
             .map(|date| date.format("%Y-%m-%d").to_string());
         let direction = direction_for(owner.as_deref(), field(item, &["tipo", "kind"]), mine).to_string();
         tasks.push(NewTask {
@@ -308,18 +407,34 @@ pub fn parse_tasks(raw: &str, mine: &[String], base: NaiveDate) -> Result<Vec<Ne
 const SYSTEM_PROMPT: &str = "Você extrai compromissos de reuniões de trabalho. Responda somente com JSON válido, sem texto antes ou depois.";
 const RETRY_SUFFIX: &str = "\n\nA resposta anterior não era JSON válido. Responda apenas com o objeto JSON pedido.";
 
-fn clamp_transcript(transcript: &str) -> String {
-    let total = transcript.chars().count();
-    if total <= HEAD_CHARS + TAIL_CHARS {
-        return transcript.to_string();
+/// Junta o que cada parte da reunião trouxe. A mesma tarefa em duas partes é uma só, e
+/// vale o último prazo combinado.
+fn merge_tasks(all: &mut Vec<NewTask>, part: Vec<NewTask>) {
+    for task in part {
+        let known = all.iter().position(|known| {
+            let same_owner = known.owner.is_none() || task.owner.is_none() || known.owner.as_deref().map(fold) == task.owner.as_deref().map(fold);
+            same_owner && crate::transcript_parts::same_item(&known.text, &task.text)
+        });
+        match known {
+            Some(index) => {
+                let known = &mut all[index];
+                if task.due.is_some() {
+                    known.due = task.due;
+                    known.due_date = task.due_date;
+                }
+                if known.owner.is_none() && task.owner.is_some() {
+                    known.owner = task.owner;
+                    known.direction = task.direction;
+                }
+            }
+            None if all.len() < MAX_TASKS => all.push(task),
+            None => {}
+        }
     }
-    let head: String = transcript.chars().take(HEAD_CHARS).collect();
-    let tail: String = transcript.chars().skip(total - TAIL_CHARS).collect();
-    format!("{head}\n[... trecho do meio omitido ...]\n{tail}")
 }
 
-pub fn build_prompt(transcript: &str, summary: Option<&str>, date: NaiveDate, participants: &[String]) -> String {
-    let weekday = match date.weekday() {
+pub fn weekday_name(date: NaiveDate) -> &'static str {
+    match date.weekday() {
         Weekday::Mon => "segunda-feira",
         Weekday::Tue => "terça-feira",
         Weekday::Wed => "quarta-feira",
@@ -327,7 +442,11 @@ pub fn build_prompt(transcript: &str, summary: Option<&str>, date: NaiveDate, pa
         Weekday::Fri => "sexta-feira",
         Weekday::Sat => "sábado",
         Weekday::Sun => "domingo",
-    };
+    }
+}
+
+pub fn build_prompt(transcript: &str, summary: Option<&str>, date: NaiveDate, participants: &[String]) -> String {
+    let weekday = weekday_name(date);
     let mut prompt = format!(
         "Liste os compromissos concretos assumidos nesta reunião: algo que alguém ficou de fazer, enviar, verificar ou responder.\n\
          Regras:\n\
@@ -351,7 +470,7 @@ pub fn build_prompt(transcript: &str, summary: Option<&str>, date: NaiveDate, pa
         let summary: String = summary.chars().take(4_000).collect();
         prompt.push_str(&format!("\nResumo da reunião:\n{summary}\n"));
     }
-    prompt.push_str(&format!("\nTranscrição:\n{}\n", clamp_transcript(transcript)));
+    prompt.push_str(&format!("\nTranscrição:\n{transcript}\n"));
     prompt
 }
 
@@ -607,30 +726,35 @@ async fn generate<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
                 .into_iter()
                 .map(|person| person.name)
                 .collect();
-            let prompt = build_prompt(&transcript, summary.as_deref(), base, &participants);
+            let parts = crate::transcript_parts::split(&transcript, crate::transcript_parts::PART_CHARS);
             let mut answered = false;
-            for attempt in 0..2 {
-                let user = if attempt == 0 { prompt.clone() } else { format!("{prompt}{RETRY_SUFFIX}") };
-                match crate::organize::complete_text(app, pool, SYSTEM_PROMPT, &user, LLM_TIMEOUT, None).await {
-                    Ok((raw, leaves)) => {
-                        leaves_machine = leaves;
-                        match parse_tasks(&raw, &mine, base) {
-                            Ok(parsed) => {
-                                tasks = parsed;
-                                answered = true;
+            'parts: for part in &parts {
+                // O resumo cita a reunião inteira: com ele, toda parte repetiria as mesmas tarefas.
+                let summary = summary.as_deref().filter(|_| parts.len() == 1);
+                let prompt = build_prompt(part, summary, base, &participants);
+                for attempt in 0..2 {
+                    let user = if attempt == 0 { prompt.clone() } else { format!("{prompt}{RETRY_SUFFIX}") };
+                    match crate::organize::complete_text(app, pool, SYSTEM_PROMPT, &user, LLM_TIMEOUT, None).await {
+                        Ok((raw, leaves)) => {
+                            leaves_machine = leaves;
+                            match parse_tasks(&raw, &mine, base) {
+                                Ok(parsed) => {
+                                    merge_tasks(&mut tasks, parsed);
+                                    answered = true;
+                                    break;
+                                }
+                                // Só o motivo vai para o log, nunca o texto do modelo.
+                                Err(reason) => log::warn!("Tasks: invalid model answer for {} ({})", meeting_id, reason),
+                            }
+                            // Provedor pago não recebe segunda chamada por resposta malformada.
+                            if leaves {
                                 break;
                             }
-                            // Só o motivo vai para o log, nunca o texto do modelo.
-                            Err(reason) => log::warn!("Tasks: invalid model answer for {} ({})", meeting_id, reason),
                         }
-                        // Provedor pago não recebe segunda chamada por resposta malformada.
-                        if leaves {
-                            break;
+                        Err(error) => {
+                            log::warn!("Tasks: model call failed for {} ({} chars)", meeting_id, error.chars().count());
+                            break 'parts;
                         }
-                    }
-                    Err(error) => {
-                        log::warn!("Tasks: model call failed for {} ({} chars)", meeting_id, error.chars().count());
-                        break;
                     }
                 }
             }
@@ -773,6 +897,21 @@ mod tests {
         assert_eq!(resolve_due("2026-12-24", base), Some(day(2026, 12, 24)));
         assert_eq!(resolve_due("fim do mês", base), Some(day(2026, 11, 30)));
         assert_eq!(resolve_due("quando der", base), None);
+        assert_eq!(resolve_due("até dia 12", base), Some(day(2026, 12, 12)));
+        assert_eq!(resolve_due("dia 27", base), Some(base));
+        assert_eq!(resolve_due("dia 31", base), Some(day(2026, 12, 31)));
+        assert_eq!(resolve_due("dia 1º", base), Some(day(2026, 12, 1)));
+        assert_eq!(resolve_due("dia 5 de janeiro", base), Some(day(2027, 1, 5)));
+        assert_eq!(resolve_due("20 de março de 2028", base), Some(day(2028, 3, 20)));
+        assert_eq!(resolve_due("em 3 dias", base), Some(day(2026, 11, 30)));
+        assert_eq!(resolve_due("daqui a duas semanas", base), Some(day(2026, 12, 11)));
+        assert_eq!(resolve_due("depois das 3 reuniões", base), None);
+        assert_eq!(due_with_date("sexta-feira", base), "sexta-feira (04/12)");
+        assert_eq!(due_with_date("dia 5 de janeiro", base), "dia 5 de janeiro (05/01/2027)");
+        assert_eq!(due_with_date("2026-12-24", base), "24/12/2026");
+        assert_eq!(due_with_date("até 15/12", base), "15/12");
+        assert_eq!(due_with_date("até sexta", base), "sexta (04/12)");
+        assert_eq!(due_with_date("quando der", base), "quando der");
         assert_eq!(resolve_due("31/02", base), None);
     }
 
@@ -811,12 +950,35 @@ mod tests {
     }
 
     #[test]
-    fn long_transcripts_keep_both_ends() {
-        let transcript = format!("INICIO {} FIM", "palavra ".repeat(6_000));
-        let prompt = build_prompt(&transcript, Some("Resumo curto"), day(2026, 11, 27), &["Ana".to_string()]);
-        assert!(prompt.contains("INICIO") && prompt.contains("FIM") && prompt.contains("omitido"));
-        assert!(prompt.contains("27/11/2026 (sexta-feira)"));
-        assert!(prompt.contains("Participantes: Ana."));
+    fn a_task_told_in_two_parts_is_one_with_the_last_deadline() {
+        let base = day(2026, 11, 27);
+        let part = |due: &str, owner: &str| {
+            let raw = format!(r#"{{"tarefas":[{{"texto":"Enviar a proposta revisada","responsavel":{owner},"prazo":"{due}"}}]}}"#);
+            parse_tasks(&raw, &[], base).unwrap()
+        };
+        let mut all = Vec::new();
+        merge_tasks(&mut all, part("quinta", "null"));
+        merge_tasks(&mut all, part("sexta", "\"Ana\""));
+        merge_tasks(&mut all, part("segunda", "\"Bruno\""));
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].owner.as_deref(), all[0].due_date.as_deref()), (Some("Ana"), Some("2026-12-04")));
+        assert_eq!(all[0].direction, DIRECTION_THEIRS);
+        assert_eq!(all[1].owner.as_deref(), Some("Bruno"));
+    }
+
+    #[test]
+    fn the_prompt_carries_the_day_and_the_people() {
+        let prompt = build_prompt("Ana: oi", Some("Resumo curto"), day(2026, 11, 27), &["Ana".to_string()]);
+        assert!(prompt.contains("27/11/2026 (sexta-feira)") && prompt.contains("Participantes: Ana.") && prompt.contains("Resumo curto"));
+    }
+
+    #[test]
+    fn the_app_date_wins_over_the_date_of_the_model() {
+        // 27/11/2026 é sexta: "terça" é 01/12, e o modelo disse 03/12.
+        let raw = r#"{"tarefas":[{"texto":"Enviar a proposta","prazo":"terça","data":"2026-12-03"},{"texto":"Pagar a taxa","prazo":"quando chegar o boleto","data":"2026-12-10"}]}"#;
+        let tasks = parse_tasks(raw, &[], day(2026, 11, 27)).unwrap();
+        assert_eq!(tasks[0].due_date.as_deref(), Some("2026-12-01"));
+        assert_eq!(tasks[1].due_date.as_deref(), Some("2026-12-10"));
     }
 
     #[test]
@@ -888,5 +1050,28 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].direction, DIRECTION_THEIRS);
         assert_eq!(tasks[0].due_date.as_deref(), Some("2026-11-28"));
+    }
+
+    /// The real built-in model reads a made-up meeting. Needs the model already downloaded:
+    /// MEETILY_APP_DATA=<app data folder> cargo test real_builtin_model -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_builtin_model_lists_tasks_with_the_right_dates() {
+        let data = std::path::PathBuf::from(std::env::var("MEETILY_APP_DATA").expect("MEETILY_APP_DATA"));
+        let base = day(2026, 11, 27);
+        let meeting = "Você: bom dia, tudo certo?\nAna: tudo. Quem pode enviar a proposta revisada?\nVocê: eu mando até terça.\nAna: ótimo. O Bruno ficou de fechar o contrato de suporte.\nBruno: isso, até dia 12 eu fecho.\nAna: e o preço fica como está até junho, decidido.";
+        let prompt = build_prompt(meeting, None, base, &["Ana".to_string(), "Bruno".to_string()]);
+        let model = "qwen3.5:4b";
+        let temperature = crate::summary::summary_engine::models::faithful_temperature(model);
+        let raw = crate::summary::summary_engine::generate_with_builtin(&data, model, SYSTEM_PROMPT, &prompt, temperature, None).await.unwrap();
+        let tasks = parse_tasks(&raw, &my_names(&WorkspaceSettings::default()), base).unwrap();
+        for task in &tasks {
+            println!("{:?} {:?} {:?} {}", task.text, task.owner, task.due_date, task.direction);
+        }
+        let find = |word: &str| tasks.iter().find(|task| fold(&task.text).contains(word)).expect(word);
+        assert_eq!(find("proposta").due_date.as_deref(), Some("2026-12-01"));
+        assert_eq!(find("proposta").direction, DIRECTION_MINE);
+        assert_eq!(find("contrato").due_date.as_deref(), Some("2026-12-12"));
+        assert_eq!(find("contrato").owner.as_deref(), Some("Bruno"));
     }
 }
