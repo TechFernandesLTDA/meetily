@@ -2,314 +2,178 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { CheckCircle2, KeyRound, RefreshCw, Sparkles } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Sparkles, CheckCircle2, ExternalLink, RefreshCw, KeyRound } from 'lucide-react';
-import { toast } from 'sonner';
-
-export const MEETILY_PLUS_API_BASE = 'https://techfernandes.com.br/api/meetily/v1';
-export const MEETILY_PLUS_MODEL = 'meetily-plus-fast';
-export const MEETILY_PLUS_PRICING_URL = 'https://techfernandes.com.br/meetily-live-plus/#planos';
-
-const STORAGE_DEVICE_HASH = 'meetily_plus_device_hash';
-const STORAGE_API_KEY = 'meetily_plus_api_key';
-
-interface UsageData {
-  product?: string;
-  plan?: string;
-  tokens_used: number;
-  token_quota: number | null;
-  tokens_remaining: number | null;
-  meetings_used: number;
-  meetings_quota: number | null;
-  meetings_remaining: number | null;
-  expires_at?: string | null;
-}
+import { errorText } from '@/lib/errorText';
+import {
+  AI_COMPANY,
+  MEETILY_PLUS_MODEL,
+  MEETILY_PLUS_PROVIDER,
+  type PlusStatus,
+  usageLine,
+  usagePercent,
+} from '@/lib/meetilyPlus';
 
 interface MeetilyPlusCardProps {
-  currentEndpoint?: string | null;
-  currentModel?: string | null;
   currentProvider?: string;
-  onActivateCloud: (apiKey: string) => Promise<void> | void;
+  /** Passa os resumos para a nuvem. A chave fica no Rust e não chega a esta tela. */
+  onActivate: (model: string) => Promise<void> | void;
+  onKeyChange?: (hasKey: boolean) => void;
 }
 
-async function getOrCreateDeviceHash(): Promise<string> {
-  if (typeof window === 'undefined') return '0'.repeat(64);
-  const existing = window.localStorage.getItem(STORAGE_DEVICE_HASH);
-  if (existing && existing.length === 64) return existing;
-  const seed = `${crypto.randomUUID()}-${Date.now()}`;
-  const bytes = new TextEncoder().encode(`meetily-plus-v1:${seed}`);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  const hex = Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  window.localStorage.setItem(STORAGE_DEVICE_HASH, hex);
-  return hex;
-}
-
-function isEnglishLocale(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return !navigator.language.toLowerCase().startsWith('pt');
-}
-
-function formatNumber(value: number): string {
-  return value.toLocaleString(isEnglishLocale() ? 'en-US' : 'pt-BR');
-}
-
-export function MeetilyPlusCard({
-  currentEndpoint,
-  currentModel,
-  currentProvider,
-  onActivateCloud,
-}: MeetilyPlusCardProps) {
-  const en = isEnglishLocale();
+export function MeetilyPlusCard({ currentProvider, onActivate, onKeyChange }: MeetilyPlusCardProps) {
+  const [status, setStatus] = useState<PlusStatus | null>(null);
   const [keyInput, setKeyInput] = useState('');
-  const [savedKey, setSavedKey] = useState('');
-  const [usage, setUsage] = useState<UsageData | null>(null);
-  const [loadingTrial, setLoadingTrial] = useState(false);
-  const [loadingKey, setLoadingKey] = useState(false);
-  const [loadingUsage, setLoadingUsage] = useState(false);
+  const [busy, setBusy] = useState<'trial' | 'key' | 'refresh' | 'remove' | null>(null);
+  const active = currentProvider === MEETILY_PLUS_PROVIDER;
 
-  const isActive =
-    currentProvider === 'custom-openai' &&
-    currentEndpoint?.startsWith(MEETILY_PLUS_API_BASE) &&
-    currentModel === MEETILY_PLUS_MODEL;
-
-  const fetchUsage = useCallback(async (apiKey: string, silent = false) => {
-    const trimmed = apiKey.trim();
-    if (!trimmed) return null;
-    setLoadingUsage(true);
-    try {
-      const resp = await fetch(`${MEETILY_PLUS_API_BASE}/usage`, {
-        headers: { Authorization: `Bearer ${trimmed}` },
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data?.ok) {
-        if (!silent) {
-          toast.error(
-            en
-              ? 'Invalid or expired Meetily Plus key.'
-              : 'Chave Meetily Plus inválida ou expirada.'
-          );
-        }
-        return null;
-      }
-      setUsage(data);
-      return data as UsageData;
-    } catch {
-      if (!silent) {
-        toast.error(
-          en
-            ? 'Could not reach Tech Fernandes servers.'
-            : 'Não foi possível conectar aos servidores da Tech Fernandes.'
-        );
-      }
-      return null;
-    } finally {
-      setLoadingUsage(false);
-    }
-  }, [en]);
+  const show = useCallback(
+    (next: PlusStatus) => {
+      setStatus(next);
+      onKeyChange?.(next.hasKey);
+    },
+    [onKeyChange],
+  );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const stored = window.localStorage.getItem(STORAGE_API_KEY) || '';
-    if (stored) {
-      setSavedKey(stored);
-      void fetchUsage(stored, true);
-    }
-  }, [fetchUsage]);
+    let current = true;
+    invoke<PlusStatus>('meetily_plus_status')
+      .then((next) => current && show(next))
+      .catch((error) => console.error('Meetily Plus status failed:', error));
+    return () => {
+      current = false;
+    };
+  }, [show]);
 
-  const handleStartTrial = async () => {
-    setLoadingTrial(true);
+  const run = async (kind: NonNullable<typeof busy>, work: () => Promise<void>) => {
+    setBusy(kind);
     try {
-      const deviceHash = await getOrCreateDeviceHash();
-      const resp = await fetch(`${MEETILY_PLUS_API_BASE}/trial`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device_hash: deviceHash }),
-      });
-      const data = await resp.json();
-      if (!resp.ok || !data?.ok || !data?.api_key) {
-        toast.error(
-          en
-            ? 'Could not start free trial right now.'
-            : 'Não foi possível iniciar o teste gratuito agora.'
-        );
-        return;
-      }
-      const apiKey = String(data.api_key);
-      window.localStorage.setItem(STORAGE_API_KEY, apiKey);
-      setSavedKey(apiKey);
-      setUsage(data.usage || null);
-      await onActivateCloud(apiKey);
-      toast.success(
-        en
-          ? 'Meetily Plus free trial activated (5 meetings).'
-          : 'Teste grátis do Meetily Plus ativado (5 reuniões).'
-      );
-    } catch {
-      toast.error(
-        en
-          ? 'Network error while activating trial.'
-          : 'Erro de rede ao ativar o teste gratuito.'
-      );
+      await work();
+    } catch (error) {
+      toast.error(errorText(error));
     } finally {
-      setLoadingTrial(false);
+      setBusy(null);
     }
   };
 
-  const handleActivateKey = async () => {
-    const cleaned = keyInput.trim().toUpperCase();
-    if (!cleaned) return;
-    setLoadingKey(true);
-    try {
-      const info = await fetchUsage(cleaned, false);
-      if (!info) return;
-      window.localStorage.setItem(STORAGE_API_KEY, cleaned);
-      setSavedKey(cleaned);
+  const startTrial = () =>
+    run('trial', async () => {
+      show(await invoke<PlusStatus>('meetily_plus_start_trial'));
+      await onActivate(MEETILY_PLUS_MODEL);
+      toast.success('Teste grátis do Meetily Plus ativado.');
+    });
+
+  const saveKey = () =>
+    run('key', async () => {
+      show(await invoke<PlusStatus>('meetily_plus_use_key', { key: keyInput }));
       setKeyInput('');
-      await onActivateCloud(cleaned);
-      toast.success(
-        en
-          ? 'Meetily Plus key activated!'
-          : 'Chave Meetily Plus ativada!'
-      );
-    } finally {
-      setLoadingKey(false);
-    }
-  };
+      await onActivate(MEETILY_PLUS_MODEL);
+      toast.success('Chave do Meetily Plus ativada.');
+    });
 
-  const handleOpenPricing = async () => {
-    try {
-      await invoke('open_external_url', { url: MEETILY_PLUS_PRICING_URL });
-    } catch {
-      window.open(MEETILY_PLUS_PRICING_URL, '_blank', 'noopener,noreferrer');
-    }
-  };
+  const refresh = () => run('refresh', async () => show(await invoke<PlusStatus>('meetily_plus_status')));
 
-  const tokenPct =
-    usage?.token_quota && usage.token_quota > 0
-      ? Math.min(100, Math.round((usage.tokens_used / usage.token_quota) * 100))
-      : 0;
+  const remove = () =>
+    run('remove', async () => {
+      await invoke('meetily_plus_remove_key');
+      show({ hasKey: false, usage: null, problem: null });
+      toast.success('Chave removida deste computador.');
+    });
+
+  const percent = usagePercent(status?.usage);
 
   return (
-    <div className="mb-4 rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <span>
-              {en
-                ? 'Meetily Plus — 1-Click Cloud AI (No Ollama setup needed)'
-                : 'Meetily Plus — IA Pronta em 1 Clique (Sem instalar Ollama)'}
+    <section aria-labelledby="meetily-plus-title" className="mb-4 space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
+      <div className="space-y-1">
+        <h4 id="meetily-plus-title" className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+          <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+          Meetily Plus: IA na nuvem, sem instalar nada
+          {active && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
+              <CheckCircle2 className="h-3 w-3" aria-hidden />
+              Em uso
             </span>
-            {isActive && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-3 w-3" />
-                {en ? 'Active' : 'Ativo'}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {en
-              ? '100% of local MIT features (Whisper, Parakeet, Ollama, BYOK) stay free forever. Cloud AI is optional.'
-              : '100% dos recursos locais MIT (Whisper, Parakeet, Ollama e chave própria) continuam gratuitos para sempre. A nuvem é opcional.'}
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={handleOpenPricing}
-          className="h-8 gap-1 text-xs"
-        >
-          <span>{en ? 'Subscribe (R$ 39/mo · R$ 349/yr)' : 'Assinar Meetily Plus (R$ 39/mês · R$ 349/ano)'}</span>
-          <ExternalLink className="h-3 w-3" />
-        </Button>
+          )}
+        </h4>
+        <p className="text-xs text-muted-foreground">
+          É opcional. Transcrição, resumo local, Ollama e chave própria continuam grátis. A assinatura ainda não está à venda.
+        </p>
+        <p className="text-xs text-foreground">
+          <strong>Antes de ligar:</strong> o texto da reunião e as suas perguntas saem deste computador, passam pelo servidor da Tech
+          Fernandes e são processados pela {AI_COMPANY}. O áudio não é enviado. Não use em conversa que não pode sair daqui.
+        </p>
       </div>
 
-      {usage && savedKey && (
-        <div className="rounded-lg border border-border bg-background/70 p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium">
-              {usage.plan === 'trial'
-                ? en
-                  ? 'Free trial'
-                  : 'Avaliação gratuita'
-                : en
-                  ? `Plan: ${usage.plan}`
-                  : `Plano: ${usage.plan}`}
-              {usage.meetings_quota !== null && usage.meetings_remaining !== null
-                ? en
-                  ? ` · ${usage.meetings_remaining}/${usage.meetings_quota} meetings left`
-                  : ` · ${usage.meetings_remaining}/${usage.meetings_quota} reuniões restantes`
-                : ''}
+      {status?.hasKey && (
+        <div className="space-y-1.5 rounded-lg border border-border bg-background/70 p-2.5" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-medium">{status.usage ? usageLine(status.usage) : 'Chave salva neste computador'}</span>
+            <span className="flex gap-1">
+              <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={refresh} disabled={busy !== null}>
+                <RefreshCw className={busy === 'refresh' ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} aria-hidden />
+                Atualizar
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={remove} disabled={busy !== null || active}>
+                Remover chave
+              </Button>
             </span>
-            <button
-              type="button"
-              onClick={() => void fetchUsage(savedKey, false)}
-              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-              disabled={loadingUsage}
-            >
-              <RefreshCw className={loadingUsage ? 'h-3 w-3 animate-spin' : 'h-3 w-3'} />
-              {en ? 'Refresh' : 'Atualizar'}
-            </button>
           </div>
-          {usage.token_quota !== null && (
-            <>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-all"
-                  style={{ width: `${tokenPct}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                {formatNumber(usage.tokens_remaining ?? 0)} / {formatNumber(usage.token_quota)}{' '}
-                {en ? 'tokens remaining' : 'tokens disponíveis'}
-              </p>
-            </>
+          {percent !== null && (
+            <div
+              className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label="Uso da IA na nuvem"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+            </div>
+          )}
+          {active && <p className="text-[11px] text-muted-foreground">Para remover a chave, escolha antes outro provedor de resumo.</p>}
+          {status.problem && <p className="text-xs text-danger">{status.problem}</p>}
+          {!active && (
+            <Button type="button" size="sm" className="h-8 text-xs" onClick={() => void onActivate(MEETILY_PLUS_MODEL)}>
+              Usar nos resumos
+            </Button>
           )}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          onClick={handleStartTrial}
-          disabled={loadingTrial}
-          className="h-8 text-xs"
-        >
-          {loadingTrial
-            ? en
-              ? 'Activating...'
-              : 'Ativando...'
-            : en
-              ? 'Try 5 Meetings Free (No Card)'
-              : 'Testar 5 Reuniões Grátis (Sem Cartão)'}
-        </Button>
-
-        <div className="flex flex-1 min-w-[240px] items-center gap-1.5">
-          <Input
-            value={keyInput}
-            onChange={(e) => setKeyInput(e.target.value)}
-            placeholder="TF-XXXX-XXXX-XXXX-XXXX"
-            className="h-8 text-xs font-mono"
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={handleActivateKey}
-            disabled={loadingKey || !keyInput.trim()}
-            className="h-8 gap-1 text-xs"
-          >
-            <KeyRound className="h-3 w-3" />
-            {en ? 'Activate Key' : 'Ativar Chave'}
+      {status && !status.hasKey && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" className="h-8 text-xs" onClick={startTrial} disabled={busy !== null}>
+            {busy === 'trial' ? 'Ativando…' : 'Testar grátis em 5 reuniões'}
           </Button>
+          <form
+            className="flex min-w-[240px] flex-1 items-center gap-1.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveKey();
+            }}
+          >
+            <Input
+              value={keyInput}
+              onChange={(event) => setKeyInput(event.target.value)}
+              placeholder="TF-XXXX-XXXX-XXXX-XXXX"
+              aria-label="Chave do Meetily Plus"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 font-mono text-xs"
+            />
+            <Button type="submit" size="sm" variant="secondary" className="h-8 gap-1 text-xs" disabled={busy !== null || !keyInput.trim()}>
+              <KeyRound className="h-3 w-3" aria-hidden />
+              {busy === 'key' ? 'Conferindo…' : 'Usar chave'}
+            </Button>
+          </form>
+          <p className="w-full text-[11px] text-muted-foreground">
+            O teste não pede cartão. Para valer uma vez por computador, enviamos um código calculado a partir do identificador dele; o
+            identificador em si não sai daqui.
+          </p>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

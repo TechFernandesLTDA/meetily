@@ -8,6 +8,7 @@ import { SettingsCard, SettingRow, SettingSwitch } from '@/components/settings/S
 import { FeatureToggles, useFeatures } from '@/contexts/FeatureContext';
 import { useLiveAssist } from '@/contexts/LiveAssistContext';
 import { useTranscripts } from '@/contexts/TranscriptContext';
+import { errorText } from '@/lib/errorText';
 
 const SWITCHES: Array<{ key: keyof FeatureToggles; label: string }> = [
   { key: 'internetSearch', label: 'Pesquisa' },
@@ -78,7 +79,7 @@ export function RecursosBar() {
                 await saveSettings({ ...settings, meetingContext: prepared.context });
                 toast.success('Contexto preenchido pela agenda');
               } catch (error) {
-                toast.error(String(error));
+                toast.error(errorText(error));
               }
             }}>Pela agenda</button>
             <label className="rounded-md bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent">
@@ -91,7 +92,7 @@ export function RecursosBar() {
                   await saveSettings({ ...settings, meetingContext: prepared.context });
                   toast.success('Contexto preenchido pelo .ics');
                 } catch (error) {
-                  toast.error(String(error));
+                  toast.error(errorText(error));
                 }
               }} />
             </label>
@@ -100,7 +101,7 @@ export function RecursosBar() {
                 const hits = await invoke<Array<{ title: string; excerpt: string }>>('recall_meetings', { hint: meetingTitle || settings.meetingContext });
                 setMemory(hits.slice(0, 2).map((hit) => `${hit.title}: ${hit.excerpt}`).join('\n') || 'Nada parecido nas reuniões salvas.');
               } catch (error) {
-                toast.error(String(error));
+                toast.error(errorText(error));
               }
             }}>Última vez</button>
             <button type="button" className="rounded-md bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent" onClick={async () => {
@@ -116,7 +117,7 @@ export function RecursosBar() {
                 });
                 setResult(`Cobertura ${(board.coverage * 100).toFixed(0)}%. ${board.talk.map((item) => `${item.speaker} ${Math.round(item.seconds)}s`).join(', ')}. Sem resposta: ${board.unanswered.join(' | ') || 'nenhuma'}`);
               } catch (error) {
-                toast.error(String(error));
+                toast.error(errorText(error));
               }
             }}>Placar</button>
             <button type="button" className="rounded-md bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent" onClick={async () => {
@@ -124,7 +125,7 @@ export function RecursosBar() {
                 const path = await invoke<string>('export_action_ics', { text: transcriptText });
                 toast.success(`Tarefas em ${path}`);
               } catch (error) {
-                toast.error(String(error));
+                toast.error(errorText(error));
               }
             }}>Tarefas .ics</button>
             <button type="button" className="rounded-md bg-muted px-2 py-1 text-xs text-foreground hover:bg-accent" onClick={async () => {
@@ -134,7 +135,7 @@ export function RecursosBar() {
                 window.location.href = draft.mailto;
                 toast.success('Rascunho copiado. O app de e-mail abre sem enviar.');
               } catch (error) {
-                toast.error(String(error));
+                toast.error(errorText(error));
               }
             }}>E-mail</button>
           </div>
@@ -145,7 +146,7 @@ export function RecursosBar() {
               const cites = answer.snippets.map((snippet) => `${snippet.when}: ${snippet.excerpt}`).join('\n');
               setResult(`${answer.answer}\n${cites}${answer.leavesMachine ? '\nO texto dos trechos foi para o provedor de resumo já configurado.' : ''}`);
             } catch (error) {
-              toast.error(String(error));
+              toast.error(errorText(error));
             }
           }}>
             <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="O que ficou combinado sobre preço?" className="min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 text-xs" />

@@ -25,8 +25,14 @@ mod trigger;
 mod usage;
 mod window;
 
+/// The computer is short of memory: no optional model should load now.
+pub(crate) fn memory_is_low() -> bool {
+    memory_guard::current_state() == memory_guard::MemoryState::Low
+}
+
+pub(crate) use context_store::{load_glossary_terms, load_known_clients};
 pub(crate) use service::load_hint as load_summary_hint;
-pub(crate) use target::resolve_target;
+pub(crate) use target::{provider_is_cloud, resolve_target};
 pub(crate) use target::DEFAULT_MODEL as DEFAULT_LIVE_MODEL;
 
 pub use commands::{

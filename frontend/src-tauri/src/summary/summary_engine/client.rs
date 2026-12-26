@@ -1,6 +1,7 @@
 // High-level client API for built-in AI summary generation
 // Provides simple interface for generating text using the sidecar
 
+use crate::sync_ext::RwLockExt;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -80,7 +81,7 @@ async fn get_sidecar_manager() -> Result<Arc<SidecarManager>> {
 fn get_cached_model_path(app_data_dir: &PathBuf, model_name: &str) -> Result<PathBuf> {
     // Try read lock first (fast path for cache hits)
     {
-        let cache = MODEL_PATH_CACHE.read().unwrap();
+        let cache = MODEL_PATH_CACHE.read_or_recover();
         if let Some(path) = cache.get(model_name) {
             // Verify file still exists before returning cached path
             if path.exists() {
@@ -90,7 +91,7 @@ fn get_cached_model_path(app_data_dir: &PathBuf, model_name: &str) -> Result<Pat
     }
 
     // Cache miss or file deleted - acquire write lock and update cache
-    let mut cache = MODEL_PATH_CACHE.write().unwrap();
+    let mut cache = MODEL_PATH_CACHE.write_or_recover();
 
     // Double-check after acquiring write lock (another thread may have updated it)
     if let Some(path) = cache.get(model_name) {

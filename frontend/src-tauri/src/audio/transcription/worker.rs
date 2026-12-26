@@ -25,6 +25,9 @@ pub fn reset_speech_detected_flag() {
 
 /// Returns true if the transcript text is non-trivial and should be emitted.
 /// Filters empty/whitespace-only text; no confidence gating is applied.
+/// Segments waiting, this one included, above which the second pass is skipped.
+const MAX_BACKLOG_FOR_SECOND_PASS: u64 = 2;
+
 fn should_emit_transcript(text: &str) -> bool {
     !text.trim().is_empty()
 }
@@ -237,10 +240,20 @@ pub fn start_transcription_task<R: Runtime>(
                 let mut stats = WorkerLogStats::default();
                 let mut last_summary = Instant::now();
                 crate::speakers::clear_aliases();
+                let mut vocabulary = super::vocabulary::Vocabulary::default();
                 if let Some(state) = app_clone.try_state::<crate::state::AppState>() {
                     crate::speakers::load_voice_profiles(state.db_manager.pool()).await;
+                    vocabulary = super::vocabulary::Vocabulary::load(state.db_manager.pool()).await;
+                    info!("Names loaded for the transcript: {}", vocabulary.len());
                 }
                 crate::speakers::prepare_voice_model(&app_clone).await;
+                let mut second_pass = match &engine_clone {
+                    TranscriptionEngine::Parakeet(engine) => {
+                        let model = engine.get_current_model().await;
+                        super::second_pass::SecondPass::prepare(&app_clone, model.as_deref()).await
+                    }
+                    _ => None,
+                };
                 let mut speakers = crate::speakers::SpeakerBook::default();
                 let mut echo_guard = crate::transcript_hygiene::EchoGuard::default();
 
@@ -279,12 +292,15 @@ pub fn start_transcription_task<R: Runtime>(
                         crate::speakers::apply_profiles(item);
                     }
                     let processing_started = Instant::now();
+                    // Behind the conversation, being on time matters more than a better text.
+                    let on_time = queued.saturating_sub(completed_before) <= MAX_BACKLOG_FOR_SECOND_PASS;
 
                     if !engine_clone.is_model_loaded().await {
                         stats.record_failure(WorkerFailureCategory::ModelNotLoaded);
                     } else {
-                        match transcribe_chunk_with_provider(&engine_clone, chunk, &app_clone).await {
+                        match transcribe_chunk_with_provider(&engine_clone, chunk, &app_clone, on_time.then_some(second_pass.as_mut()).flatten()).await {
                             Ok((transcript, confidence_opt, is_partial)) => {
+                                let transcript = vocabulary.correct(&transcript);
                                 if let Some(confidence) = confidence_opt {
                                     stats.confidence_total += confidence as f64;
                                     stats.confidence_count += 1;
@@ -465,6 +481,7 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
     engine: &TranscriptionEngine,
     chunk: AudioChunk,
     app: &AppHandle<R>,
+    second_pass: Option<&mut super::second_pass::SecondPass>,
 ) -> std::result::Result<(String, Option<f32>, bool), TranscriptionError> {
     let speech_samples = if chunk.sample_rate != 16000 {
         crate::audio::audio_processing::resample_audio(&chunk.data, chunk.sample_rate, 16000)
@@ -505,8 +522,12 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
             }
         }
         TranscriptionEngine::Parakeet(parakeet_engine) => {
-            match parakeet_engine.transcribe_audio(speech_samples).await {
-                Ok(text) => Ok((text.trim().to_string(), None, false)),
+            let copy = second_pass.is_some().then(|| speech_samples.clone());
+            match parakeet_engine.transcribe_audio_with_confidence(speech_samples).await {
+                Ok((text, confidence)) => {
+                    let (text, confidence) = super::second_pass::improve(second_pass, copy, text, confidence).await;
+                    Ok((text.trim().to_string(), Some(confidence), false))
+                }
                 Err(error) => {
                     let transcription_error = TranscriptionError::EngineFailed(error.to_string());
                     let _ = app.emit(

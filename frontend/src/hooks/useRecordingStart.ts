@@ -13,6 +13,7 @@ import {
   type ModelWithStatus,
 } from '@/lib/transcription-model-readiness';
 import { toast } from 'sonner';
+import { errorText } from '@/lib/errorText';
 
 const TRANSCRIPTION_RUNTIME_START_ERROR_CODE = 'TRANSCRIPTION_RUNTIME_INITIALIZATION_FAILED';
 const TRANSCRIPTION_RUNTIME_USER_MESSAGE = 'O reconhecimento de fala não iniciou. Reinicie o Meetily Live Plus. Se o problema continuar, repare ou reinstale o app.';
@@ -196,7 +197,7 @@ export function useRecordingStart(
 
       setStatus(RecordingStatus.ERROR, isRuntimeError
         ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
-        : errorMsg);
+        : errorText(error));
       setIsRecording(false); // Reset state on error
       Analytics.trackButtonClick('start_recording_error', 'home_page');
       if (isRuntimeError) return;
@@ -276,9 +277,9 @@ export function useRecordingStart(
               const isRuntimeError = isTranscriptionRuntimeStartError(error);
               setStatus(RecordingStatus.ERROR, isRuntimeError
                 ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
-                : errorMsg);
+                : errorText(error));
               if (!isRuntimeError) {
-                alert(`Não foi possível iniciar a gravação.\n\n${errorMsg}`);
+                toast.error('Não foi possível iniciar a gravação', { description: errorText(error), duration: 8000 });
               }
             }
             Analytics.trackButtonClick('start_recording_error', 'sidebar_auto');
@@ -374,9 +375,9 @@ export function useRecordingStart(
           const isRuntimeError = isTranscriptionRuntimeStartError(error);
           setStatus(RecordingStatus.ERROR, isRuntimeError
             ? TRANSCRIPTION_RUNTIME_USER_MESSAGE
-            : errorMsg);
+            : errorText(error));
           if (!isRuntimeError) {
-            alert(`Não foi possível iniciar a gravação.\n\n${errorMsg}`);
+            toast.error('Não foi possível iniciar a gravação', { description: errorText(error), duration: 8000 });
           }
         }
         Analytics.trackButtonClick('start_recording_error', 'sidebar_direct');

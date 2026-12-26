@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Loader2, FolderOpen, Database, CheckCircle2, XCircle } from 'lucide-react';
 import { HomebrewDatabaseDetector } from './HomebrewDatabaseDetector';
+import { errorText } from '@/lib/errorText';
 
 interface LegacyDatabaseImportProps {
   isOpen: boolean;
@@ -49,7 +50,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       }
     } catch (error) {
       console.error('Error browsing for database:', error);
-      setErrorMessage(String(error));
+      setErrorMessage(errorText(error));
       setImportState('error');
       setTimeout(() => setImportState('idle'), 3000);
     }
@@ -74,7 +75,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       }, 1000);
     } catch (error) {
       console.error('Error importing database:', error);
-      setErrorMessage(String(error));
+      setErrorMessage(errorText(error));
       setImportState('error');
       toast.error(`Falha na importação: ${error}`);
       setTimeout(() => setImportState('idle'), 3000);
@@ -96,7 +97,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       }, 1000);
     } catch (error) {
       console.error('Error initializing database:', error);
-      setErrorMessage(String(error));
+      setErrorMessage(errorText(error));
       setImportState('error');
       toast.error(`Falha ao criar o banco de dados: ${error}`);
       setTimeout(() => setImportState('idle'), 3000);

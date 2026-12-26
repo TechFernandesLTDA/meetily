@@ -18,7 +18,7 @@ import { ContextProfileCard } from '@/components/LiveAssist/ContextProfileCard';
 import { SmartAssistCard } from '@/components/LiveAssist/SmartAssistCard';
 import { providerLabel } from '@/lib/ask';
 
-const CLOUD_PROVIDERS = new Set(['openai', 'claude', 'groq', 'openrouter', 'custom-openai']);
+const CLOUD_PROVIDERS = new Set(['openai', 'claude', 'groq', 'openrouter', 'custom-openai', 'meetily-plus']);
 
 export function LiveAssistSettings() {
   const { settings, settingsLoaded, saveSettings, status } = useLiveAssist();

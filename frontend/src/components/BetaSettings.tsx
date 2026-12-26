@@ -52,6 +52,7 @@ export function BetaSettings() {
 
             <div className="ml-6">
               <Switch
+                aria-label={BETA_FEATURE_NAMES[featureKey]}
                 checked={betaFeatures[featureKey]}
                 onCheckedChange={(checked) => toggleBetaFeature(featureKey, checked)}
               />

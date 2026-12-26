@@ -63,7 +63,7 @@ export function About() {
                 {/* <h1 className="text-xl font-bold text-foreground">Meetily</h1> */}
                 <span className="text-sm text-muted-foreground"> v{currentVersion}</span>
                 <p className="text-base text-muted-foreground mt-1">
-                    Notas e resumos em tempo real que não saem do seu computador.
+                    Notas e resumos em tempo real, feitos no seu computador.
                 </p>
                 <p className="mt-2 text-sm text-foreground">
                     Versão modificada por <span className="font-semibold">Renan Locatiz Fernandes</span>, da <span className="font-semibold">Tech Fernandes</span>.
@@ -105,7 +105,7 @@ export function About() {
                 <div className="grid grid-cols-2 gap-2">
                     <div className="bg-muted rounded p-3 hover:bg-muted transition-colors">
                         <h3 className="font-bold text-sm text-foreground mb-1">Privacidade em primeiro lugar</h3>
-                        <p className="text-xs text-muted-foreground leading-relaxed">Seus dados e o processamento de IA podem ficar no seu ambiente. Sem nuvem, sem vazamentos.</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">O áudio e a transcrição ficam no seu computador. O texto só vai para a nuvem se você escolher um provedor de IA externo.</p>
                     </div>
                     <div className="bg-muted rounded p-3 hover:bg-muted transition-colors">
                         <h3 className="font-bold text-sm text-foreground mb-1">Use qualquer modelo</h3>

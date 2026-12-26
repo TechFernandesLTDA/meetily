@@ -245,7 +245,7 @@ pub(crate) async fn complete_text<R: Runtime>(
     let provider = hint.provider.trim().to_ascii_lowercase();
     let uses_summary_model = matches!(
         provider.as_str(),
-        "ollama" | "openai" | "claude" | "groq" | "openrouter" | "custom-openai"
+        "ollama" | "openai" | "claude" | "groq" | "openrouter" | "custom-openai" | crate::meetily_plus::PROVIDER
     );
     // Same rule as live assist: a cloud summary provider is used as configured;
     // anything else goes to local Ollama. With Ollama as the summary provider
@@ -362,6 +362,15 @@ async fn load_meeting(pool: &SqlitePool, meeting_id: &str) -> Result<MeetingOrg,
 }
 
 pub async fn organize<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+    options: OrganizeOptions<'_>,
+) -> Result<Outcome, String> {
+    crate::meetily_plus::for_meeting(meeting_id, organize_meeting(app, pool, meeting_id, options)).await
+}
+
+async fn organize_meeting<R: Runtime>(
     app: &AppHandle<R>,
     pool: &SqlitePool,
     meeting_id: &str,

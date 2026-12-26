@@ -31,6 +31,7 @@ import { IdentitySettings, ObsidianSettings } from '@/components/Workspace/Works
 import { SettingsStack } from '@/components/settings/SettingsCard';
 import { useConfig } from '@/contexts/ConfigContext';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { CrashBoundary } from '@/components/Shell/CrashNotice';
 import { TopBar } from '@/components/Shell/TopBar';
 
 // Seções das configurações (os valores das abas existentes foram mantidos)
@@ -143,48 +144,66 @@ export default function SettingsPage() {
             </header>
 
             <TabsContent value="general" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <PreferenceSettings />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="recording" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <RecordingSettings />
               <AutoRecordSettings />
               <MeetingEndSettings />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="transcription" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <ModelAdvisorCard roles={['speech', 'voices']} />
               <TranscriptSettings
                 transcriptModelConfig={transcriptModelConfig}
                 setTranscriptModelConfig={setTranscriptModelConfig}
               />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="summaryModels" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <ModelAdvisorCard roles={['assistant']} />
               <SummaryModelSettings />
               <AutopilotSettings />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="organization" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <SettingsStack>
                 <IdentitySettings />
                 <OrganizationSettings />
               </SettingsStack>
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="liveAssist" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <LiveAssistSettings />
               <RecursosSettings />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="integrations" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <SettingsStack>
                 <ObsidianSettings />
                 <JevSettings />
               </SettingsStack>
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="beta" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <BetaSettings />
+              </CrashBoundary>
             </TabsContent>
             <TabsContent value="about" className="mt-0">
+              <CrashBoundary title="Esta parte das configurações parou de funcionar">
               <div className="rounded-xl border bg-card p-5">
                 <About />
               </div>
+              </CrashBoundary>
             </TabsContent>
           </div>
         </div>

@@ -3,6 +3,7 @@ import { Globe } from 'lucide-react';
 import Analytics from '@/lib/analytics';
 import { toast } from 'sonner';
 import { useConfig } from '@/contexts/ConfigContext';
+import { errorText } from '@/lib/errorText';
 
 export interface Language {
   code: string;
@@ -161,7 +162,7 @@ export function LanguageSelection({
     } catch (error) {
       console.error('Failed to save language preference:', error);
       toast.error("Não foi possível salvar o idioma", {
-        description: error instanceof Error ? error.message : String(error)
+        description: errorText(error)
       });
     } finally {
       setSaving(false);
@@ -178,12 +179,13 @@ export function LanguageSelection({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Globe className="h-4 w-4 text-muted-foreground" />
-          <h4 className="text-sm font-medium text-foreground">Idioma da transcrição</h4>
+          <h4 id="transcription-language-label" className="text-sm font-medium text-foreground">Idioma da transcrição</h4>
         </div>
       </div>
 
       <div className="space-y-2">
         <select
+          aria-labelledby="transcription-language-label"
           value={selectedLanguage}
           onChange={(e) => handleLanguageChange(e.target.value)}
           disabled={disabled || saving}

@@ -77,6 +77,31 @@ fn whisper_thread_count(max_threads: Option<usize>, cpu_cores: usize) -> i32 {
         .min(cpu_cores) as i32
 }
 
+/// Geometric mean of the token probabilities (0 to 1), or 0 without text. One doubtful
+/// word lowers it more than an arithmetic mean would.
+fn mean_token_probability(probabilities: Vec<f32>) -> f32 {
+    if probabilities.is_empty() {
+        return 0.0;
+    }
+    let log_sum: f32 = probabilities.iter().map(|p| p.clamp(1e-6, 1.0).ln()).sum();
+    (log_sum / probabilities.len() as f32).exp()
+}
+
+/// Words in lowercase, without accents and punctuation.
+fn plain_words(text: &str) -> Vec<String> {
+    crate::organize::fold(text)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// How dense the text is for the audio it came from. Repeating a word does not count.
+pub(crate) fn distinct_words_per_second(text: &str, seconds: f64) -> f64 {
+    let words: HashSet<String> = plain_words(text).into_iter().collect();
+    words.len() as f64 / seconds.max(0.1)
+}
+
 pub struct WhisperEngine {
     models_dir: PathBuf,
     current_context: Arc<RwLock<Option<WhisperContext>>>,
@@ -437,13 +462,13 @@ impl WhisperEngine {
         self.current_context.read().await.is_some()
     }
     
-    // Enhanced function to clean repetitive text patterns and meaningless outputs
+    /// Removes the loops whisper falls into on noise or silence and keeps what people really
+    /// repeat: "não, não", "tá bom, tá bom", "muito, muito bom".
     fn clean_repetitive_text(text: &str) -> String {
         if text.is_empty() {
             return String::new();
         }
 
-        // Check for obviously meaningless patterns first
         if Self::is_meaningless_output(text) {
             log::debug!(
                 "Filtered meaningless Whisper output text_length={}",
@@ -457,31 +482,22 @@ impl WhisperEngine {
             return text.to_string();
         }
 
-        // Enhanced repetition detection with sliding window
-        let cleaned_words = Self::remove_word_repetitions(&words);
-
-        // Remove phrase repetitions with more sophisticated detection
-        let cleaned_words = Self::remove_phrase_repetitions(&cleaned_words);
-
-        // Check for overall repetition ratio
-        let final_text = cleaned_words.join(" ");
-        if Self::calculate_repetition_ratio(&final_text) > 0.7 {
+        let cleaned_text = Self::collapse_loops(&words).join(" ");
+        if Self::calculate_repetition_ratio(&cleaned_text) > 0.7 {
             log::debug!(
                 "Filtered repetitive Whisper output text_length={}",
-                final_text.chars().count()
+                cleaned_text.chars().count()
             );
             return String::new();
         }
 
-        final_text
+        cleaned_text
     }
 
-    // Check for obviously meaningless patterns
+    /// Texts that whisper makes up when nobody speaks: captions of the videos it was trained
+    /// on. They only count when they are the whole text: someone may say "applause".
     fn is_meaningless_output(text: &str) -> bool {
-        let text_lower = text.to_lowercase();
-
-        // Check for common meaningless patterns
-        let meaningless_patterns = [
+        const MADE_UP: [&str; 15] = [
             "thank you for watching",
             "thanks for watching",
             "like and subscribe",
@@ -491,85 +507,78 @@ impl WhisperEngine {
             "um um um",
             "uh uh uh",
             "ah ah ah",
+            "a cidade no brasil",
+            "obrigado por assistir",
+            "obrigada por assistir",
+            "inscreva se no canal",
+            "e ai e ai e ai",
+            "amara org",
         ];
+        // "Legenda por Fulana", "Transcrição e legendas por Fulano": the name changes.
+        const CREDITS: [&str; 5] = ["legenda por", "legendas por", "legendas pela", "legenda adriana", "transcricao e legendas"];
+        const LONGEST_CREDIT_WORDS: usize = 8;
 
-        for pattern in &meaningless_patterns {
-            if text_lower.contains(pattern) {
-                return true;
-            }
+        let words = plain_words(text);
+        if words.is_empty() {
+            return !text.trim().is_empty();
         }
-
-        // Check if text is mostly the same character or very short repetitive patterns
-        let unique_chars: HashSet<char> = text.chars().collect();
-        if unique_chars.len() <= 3 && text.len() > 10 {
+        let normalized = words.join(" ");
+        if words.len() <= LONGEST_CREDIT_WORDS && CREDITS.iter().any(|credit| normalized.starts_with(credit)) {
+            return true;
+        }
+        if MADE_UP.iter().any(|phrase| {
+            let rest = normalized.replace(phrase, " ");
+            rest.len() < normalized.len() && rest.trim().is_empty()
+        }) {
             return true;
         }
 
-        false
+        let unique_chars: HashSet<char> = text.chars().collect();
+        unique_chars.len() <= 3 && text.len() > 10
     }
 
-    // Enhanced word repetition removal
-    fn remove_word_repetitions<'a>(words: &'a [&'a str]) -> Vec<&'a str> {
-        let mut cleaned_words = Vec::new();
-        let mut i = 0;
-
-        while i < words.len() {
-            let current_word = words[i];
-            let mut repeat_count = 1;
-
-            // Count consecutive repetitions of the same word
-            while i + repeat_count < words.len() && words[i + repeat_count] == current_word {
-                repeat_count += 1;
+    /// The text to keep for `seconds` of audio. On noise whisper writes a word or two for many
+    /// seconds ("E aí"), or repeats them; speech never comes out that thin.
+    fn without_made_up_text(text: String, seconds: f64) -> String {
+        const JUDGED_FROM_SECONDS: f64 = 3.0;
+        const FEWEST_WORDS_PER_SECOND: f64 = 0.5;
+        if seconds >= JUDGED_FROM_SECONDS && distinct_words_per_second(&text, seconds) < FEWEST_WORDS_PER_SECOND {
+            if !text.is_empty() {
+                log::debug!("Filtered thin Whisper output seconds={:.1} text_length={}", seconds, text.chars().count());
             }
-
-            // Be more aggressive: if word is repeated 2+ times, only keep one instance
-            if repeat_count >= 2 {
-                cleaned_words.push(current_word);
-                i += repeat_count;
-            } else {
-                cleaned_words.push(current_word);
-                i += 1;
-            }
+            return String::new();
         }
-
-        cleaned_words
+        text
     }
 
-    // Enhanced phrase repetition removal with variable length detection
-    fn remove_phrase_repetitions<'a>(words: &'a [&'a str]) -> Vec<&'a str> {
-        if words.len() < 4 {
-            return words.to_vec();
-        }
-
-        let mut final_words = Vec::new();
+    /// Collapses a run of the same 1 to 5 words to one copy when it repeats more than people
+    /// do: 4 times or more for a single word, 3 or more for a phrase.
+    fn collapse_loops<'a>(words: &[&'a str]) -> Vec<&'a str> {
+        let key = |word: &str| -> String { word.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+        let keys: Vec<String> = words.iter().map(|word| key(word)).collect();
+        let mut kept = Vec::with_capacity(words.len());
         let mut i = 0;
 
-        while i < words.len() {
-            let mut phrase_found = false;
-
-            // Check for 2-word to 5-word phrase repetitions
-            for phrase_len in 2..=std::cmp::min(5, (words.len() - i) / 2) {
-                if i + phrase_len * 2 <= words.len() {
-                    let phrase1 = &words[i..i + phrase_len];
-                    let phrase2 = &words[i + phrase_len..i + phrase_len * 2];
-
-                    if phrase1 == phrase2 {
-                        // Add the phrase once and skip the repetition
-                        final_words.extend_from_slice(phrase1);
-                        i += phrase_len * 2;
-                        phrase_found = true;
-                        break;
-                    }
+        'words: while i < words.len() {
+            for size in 1..=5 {
+                let mut copies = 1;
+                while i + (copies + 1) * size <= words.len()
+                    && keys[i..i + size] == keys[i + copies * size..i + (copies + 1) * size]
+                {
+                    copies += 1;
+                }
+                if copies >= if size == 1 { 4 } else { 3 } {
+                    // The last copy carries the punctuation that ends the sentence.
+                    kept.extend_from_slice(&words[i + (copies - 1) * size..i + copies * size]);
+                    i += copies * size;
+                    continue 'words;
                 }
             }
-
-            if !phrase_found {
-                final_words.push(words[i]);
-                i += 1;
-            }
+            kept.push(words[i]);
+            i += 1;
         }
 
-        final_words
+        kept
     }
 
     // Calculate repetition ratio in text
@@ -590,6 +599,35 @@ impl WhisperEngine {
         repeated_words as f32 / total_words
     }
     
+    /// Joins whisper segments into one text. Whisper puts the space inside the token that
+    /// starts a word, so the segments already carry their spacing: adding one here used to
+    /// produce "1970 , a". The app does not set `max_len` for the same reason: it cuts
+    /// between any two tokens, even inside a word or an accented letter.
+    fn join_segments(segments: impl Iterator<Item = String>) -> String {
+        let mut text = String::new();
+        for segment in segments {
+            text.push_str(&segment);
+        }
+        text.trim().to_string()
+    }
+
+    /// Probabilities the model gave to the text tokens; special tokens (end of text,
+    /// language, timestamps) come after `token_eot` and say nothing about the words.
+    fn text_token_probabilities(ctx: &WhisperContext, state: &WhisperState, num_segments: i32) -> Vec<f32> {
+        let end_of_text = ctx.token_eot();
+        let mut probabilities = Vec::new();
+        for segment in 0..num_segments {
+            for token in 0..state.full_n_tokens(segment).unwrap_or(0) {
+                if let Ok(data) = state.full_get_token_data(segment, token) {
+                    if data.id < end_of_text {
+                        probabilities.push(data.p);
+                    }
+                }
+            }
+        }
+        probabilities
+    }
+
     /// Transcribe audio with streaming support for partial results and adaptive quality
     pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>, language: Option<String>) -> Result<(String, f32, bool)> {
         let ctx_lock = self.current_context.read().await;
@@ -622,7 +660,6 @@ impl WhisperEngine {
         // The "single timestamp ending - skip entire chunk" optimization incorrectly discards
         // complete, valid transcriptions. Disabling timestamps forces whisper to return ALL text.
         params.set_no_timestamps(true);     // Prevent timestamp-based segment skipping
-        params.set_token_timestamps(true);  // Keep for any timestamp-aware features
 
         // PERFORMANCE: Disable ALL whisper.cpp internal printing
         // This reduces C library log spam significantly
@@ -642,7 +679,6 @@ impl WhisperEngine {
         // Previous value was too aggressive and rejected valid quiet speech
         // 0.55 is balanced - prevents hallucinations while preserving quiet speech
         params.set_no_speech_thold(0.55);
-        params.set_max_len(200);
         params.set_single_segment(false);
 
         params.set_n_threads(whisper_thread_count(
@@ -665,48 +701,15 @@ impl WhisperEngine {
             (num_segments, state)
             // Suppressor dropped here, stderr restored
         };
-        let mut result = String::new();
-        let mut total_confidence = 0.0;
-        let mut segment_count = 0;
-
         let num_segments = num_segments?;
-        for i in 0..num_segments {
-            let segment_text = match state.full_get_segment_text_lossy(i) {
-                Ok(text) => text,
-                Err(_) => continue,
-            };
-
-            // Calculate confidence based on segment length and duration (simplified approach)
-            let segment_length = segment_text.len() as f32;
-            let segment_confidence = if segment_length > 0.0 {
-                (segment_length / 100.0).min(0.9) + 0.1 // 0.1 to 1.0 confidence based on text length
-            } else {
-                0.1
-            };
-            total_confidence += segment_confidence;
-            segment_count += 1;
-
-            let cleaned_text = segment_text.trim();
-            if !cleaned_text.is_empty() {
-                if !result.is_empty() {
-                    result.push(' ');
-                }
-                result.push_str(cleaned_text);
-            }
-        }
+        let transcript = Self::join_segments((0..num_segments).filter_map(|i| state.full_get_segment_text_lossy(i).ok()));
+        let confidence = mean_token_probability(Self::text_token_probabilities(ctx, &state, num_segments));
 
         self.checkin_state(state);
 
-        let final_result = result.trim().to_string();
-        let cleaned_result = Self::clean_repetitive_text(&final_result);
+        let cleaned_result = Self::without_made_up_text(Self::clean_repetitive_text(&transcript), duration_seconds);
 
-        let avg_confidence = if segment_count > 0 {
-            total_confidence / segment_count as f32
-        } else {
-            0.0
-        };
-
-        Ok((cleaned_result, avg_confidence, is_partial))
+        Ok((cleaned_result, confidence, is_partial))
     }
 
     pub async fn transcribe_audio(
@@ -733,19 +736,17 @@ impl WhisperEngine {
         params.set_language(language_code);
         params.set_translate(should_translate);
         params.set_no_timestamps(true);
-        params.set_token_timestamps(true);
         params.set_print_special(false);
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_suppress_blank(true);
         params.set_suppress_non_speech_tokens(true);
-        params.set_temperature(0.3);
+        params.set_temperature(adaptive_config.temperature);
         params.set_max_initial_ts(1.0);
         params.set_entropy_thold(2.4);
         params.set_logprob_thold(-1.0);
         params.set_no_speech_thold(0.55);
-        params.set_max_len(200);
         params.set_single_segment(false);
         params.set_n_threads(whisper_thread_count(
             adaptive_config.max_threads,
@@ -755,25 +756,12 @@ impl WhisperEngine {
         let mut state = self.checkout_state(ctx)?;
         state.full(params, &audio_data)?;
         let num_segments = state.full_n_segments()?;
-        let mut result = String::new();
-
-        for i in 0..num_segments {
-            let segment_text = match state.full_get_segment_text_lossy(i) {
-                Ok(text) => text,
-                Err(_) => continue,
-            };
-            let cleaned_text = segment_text.trim();
-            if !cleaned_text.is_empty() {
-                if !result.is_empty() {
-                    result.push(' ');
-                }
-                result.push_str(cleaned_text);
-            }
-        }
+        let transcript = Self::join_segments((0..num_segments).filter_map(|i| state.full_get_segment_text_lossy(i).ok()));
 
         self.checkin_state(state);
 
-        Ok(Self::clean_repetitive_text(result.trim()))
+        let seconds = audio_data.len() as f64 / 16000.0;
+        Ok(Self::without_made_up_text(Self::clean_repetitive_text(&transcript), seconds))
     }
     
     pub async fn get_models_directory(&self) -> PathBuf {
@@ -1215,6 +1203,59 @@ impl WhisperEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn joined(parts: &[&str]) -> String {
+        WhisperEngine::join_segments(parts.iter().map(|part| part.to_string()))
+    }
+
+    #[test]
+    fn segments_keep_the_spacing_the_model_gave() {
+        assert_eq!(joined(&[" no final dos anos 1970", ", a Revolução Ira", "niana"]), "no final dos anos 1970, a Revolução Iraniana");
+        assert_eq!(joined(&[" Bom dia.", " Vamos começar."]), "Bom dia. Vamos começar.");
+        assert_eq!(joined(&["", "  "]), "");
+    }
+
+    #[test]
+    fn what_people_repeat_is_kept_and_loops_are_not() {
+        let clean = WhisperEngine::clean_repetitive_text;
+        for speech in [
+            "Não, não, a gente fecha amanhã.",
+            "Tá bom, tá bom, pode mandar.",
+            "Ficou muito, muito, muito bom o resultado.",
+            "They gave us a round of applause after the demo.",
+        ] {
+            assert_eq!(clean(speech), speech);
+        }
+        assert_eq!(clean("o prazo é é é é é é é sexta."), "o prazo é sexta.");
+        assert_eq!(clean("vamos ver isso, vamos ver isso, vamos ver isso. Certo?"), "vamos ver isso. Certo?");
+        for made_up in ["Legenda por Sônia Ruberti", "A CIDADE NO BRASIL", "Transcrição e Legendas por Quintena Coelho", ". . . . . . .", "Obrigado por assistir."] {
+            assert_eq!(clean(made_up), "", "{made_up}");
+        }
+        let said = "A legenda por baixo do gráfico está errada, a cidade no Brasil é Campinas.";
+        assert_eq!(clean(said), said);
+        assert_eq!(clean("Applause."), "");
+        assert_eq!(clean("Thanks for watching! Thanks for watching!"), "");
+    }
+
+    #[test]
+    fn a_word_or_two_for_many_seconds_is_not_speech() {
+        let keep = |text: &str, seconds| WhisperEngine::without_made_up_text(text.to_string(), seconds);
+        assert_eq!(keep("E aí", 12.0), "");
+        assert_eq!(keep("E aí E aí", 6.0), "");
+        // Short answers and slow speech stay.
+        assert_eq!(keep("Sim.", 1.1), "Sim.");
+        assert_eq!(keep("Tá bom.", 2.9), "Tá bom.");
+        assert_eq!(keep("Então, é, eu acho que sim.", 6.0), "Então, é, eu acho que sim.");
+    }
+
+    #[test]
+    fn confidence_comes_from_the_model_and_not_from_the_text_length() {
+        assert_eq!(mean_token_probability(vec![]), 0.0);
+        assert!((mean_token_probability(vec![0.9; 3]) - mean_token_probability(vec![0.9; 200])).abs() < 1e-4);
+        let one_doubtful_word = mean_token_probability(vec![0.95, 0.95, 0.05, 0.95]);
+        assert!(one_doubtful_word < 0.6, "{one_doubtful_word}");
+        assert!(mean_token_probability(vec![0.0, f32::MIN_POSITIVE]) > 0.0);
+    }
 
     #[test]
     fn thread_count_uses_the_adaptive_value_within_the_machine() {

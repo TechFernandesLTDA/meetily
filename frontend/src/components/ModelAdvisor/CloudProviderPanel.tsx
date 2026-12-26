@@ -16,6 +16,7 @@ import {
 import { useConfig } from '@/contexts/ConfigContext';
 import { configService, ProviderConnectionResult } from '@/services/configService';
 import { REASONING_EFFORTS, ReasoningEffort } from '@/lib/llmProviders';
+import { errorText } from '@/lib/errorText';
 
 const FALLBACK_PROVIDERS: { value: string; label: string }[] = [
   { value: 'claude', label: 'Claude (Anthropic)' },
@@ -52,7 +53,7 @@ export function TestConnectionButton({
         provider,
         status: null,
         latency_ms: 0,
-        message: err instanceof Error ? err.message : String(err),
+        message: errorText(err),
       });
     } finally {
       setTesting(false);

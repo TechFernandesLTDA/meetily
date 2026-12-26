@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use crate::sync_ext::LockExt;
 use std::sync::Arc;
 use std::collections::VecDeque;
 use tokio::sync::mpsc;
@@ -858,7 +860,7 @@ impl AudioCapture {
         #[cfg(target_os = "linux")]
         let timestamp = timestamp.unwrap_or_else(|| {
             // ALSA callback jitter must not become gaps in its single-role recording.
-            let mut clock = self.fallback_clock.lock().unwrap();
+            let mut clock = self.fallback_clock.lock_or_recover();
             let origin = *clock.0.get_or_insert_with(||
                 (self.state.get_active_recording_duration().unwrap_or(0.0) - mono_data.len() as f64 / 48000.0).max(0.0));
             let timestamp = origin + clock.1 as f64 / 48000.0;

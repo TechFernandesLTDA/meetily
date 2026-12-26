@@ -64,6 +64,9 @@ pub mod parakeet_engine;
 pub mod recording_marker;
 pub mod state;
 pub mod summary;
+pub(crate) mod sync_ext;
+pub(crate) mod secrets;
+pub mod meetily_plus;
 pub mod transcript_hygiene;
 pub mod tray;
 pub mod utils;
@@ -744,6 +747,8 @@ pub fn run() {
             //     });
             // }
 
+            secrets::init(&_app.config().identifier);
+
             // Initialize database (handles first launch detection and conditional setup)
             tauri::async_runtime::block_on(async {
                 database::setup::initialize_database_on_startup(&_app.handle()).await
@@ -921,6 +926,10 @@ pub fn run() {
             api::api_save_custom_openai_config,
             api::api_get_custom_openai_config,
             api::api_test_custom_openai_connection,
+            meetily_plus::meetily_plus_status,
+            meetily_plus::meetily_plus_start_trial,
+            meetily_plus::meetily_plus_use_key,
+            meetily_plus::meetily_plus_remove_key,
             // Summary commands
             summary::commands::api_process_transcript,
             summary::commands::api_get_summary,

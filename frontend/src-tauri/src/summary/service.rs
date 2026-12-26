@@ -416,7 +416,12 @@ impl SummaryService {
         // Get CustomOpenAI config if provider is CustomOpenAI
         let (custom_openai_endpoint, custom_openai_api_key, custom_openai_max_tokens, custom_openai_temperature, custom_openai_top_p) =
             if provider == LLMProvider::CustomOpenAI {
-                match SettingsRepository::get_custom_openai_config(&pool).await {
+                match SettingsRepository::get_openai_compatible_server(&pool, &model_provider).await {
+                    Ok(Some(config)) if model_provider == crate::meetily_plus::PROVIDER && config.api_key.is_none() => {
+                        let err_msg = "O Meetily Plus está sem chave neste computador. Confira em Configurações > Resumo.";
+                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, err_msg).await;
+                        return;
+                    }
                     Ok(Some(config)) => {
                         info!(
                             "✓ Using custom OpenAI endpoint_origin={}",

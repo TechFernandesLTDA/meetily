@@ -596,18 +596,21 @@ impl ParakeetEngine {
 
     /// Transcribe audio samples using the loaded Parakeet model
     pub async fn transcribe_audio(&self, audio_data: Vec<f32>) -> Result<String> {
+        Ok(self.transcribe_audio_with_confidence(audio_data).await?.0)
+    }
+
+    /// Text and how sure the model was of it (0 to 1).
+    pub async fn transcribe_audio_with_confidence(&self, audio_data: Vec<f32>) -> Result<(String, f32)> {
         let mut model_guard = self.current_model.write().await;
         let model = model_guard
             .as_mut()
             .ok_or_else(|| anyhow!("No Parakeet model loaded. Please load a model first."))?;
 
-
         let result = model
             .transcribe_samples(audio_data)
             .map_err(|e| anyhow!("Parakeet transcription failed: {}", e))?;
 
-
-        Ok(result.text)
+        Ok((result.text, result.confidence))
     }
 
     /// Get the models directory path

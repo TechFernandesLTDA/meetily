@@ -164,10 +164,10 @@ export function PreferenceSettings() {
       <div className="bg-card rounded-xl border border-border p-5">
         <div className="flex items-center justify-between gap-6">
           <div className="min-w-0">
-            <h2 className="text-sm font-medium">Notificações</h2>
+            <h2 id="notifications-label" className="text-sm font-medium">Notificações</h2>
             <p className="mt-0.5 text-[13px] text-muted-foreground">Ative ou desative as notificações de início e fim de reunião</p>
           </div>
-          <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
+          <Switch aria-labelledby="notifications-label" checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
         </div>
       </div>
 

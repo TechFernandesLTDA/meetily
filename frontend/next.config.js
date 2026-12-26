@@ -7,6 +7,11 @@ const resolveFromTiptapPm = (pkg) =>
 const nextConfig = {
   reactStrictMode: false, // Disabled for BlockNote compatibility
   output: 'export',
+  // No app publicado, console.log e console.debug saem do código: eles citavam reuniões
+  // e configurações. Erros e avisos continuam.
+  compiler: {
+    removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn'] } : false,
+  },
   images: {
     unoptimized: true,
   },

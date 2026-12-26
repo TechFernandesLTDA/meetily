@@ -546,6 +546,17 @@ async fn run_import<R: Runtime>(
     info!("Processing {} segments (after splitting)", processable_count);
 
     // Process each speech segment
+    let vocabulary = match app.try_state::<AppState>() {
+        Some(state) => crate::audio::transcription::vocabulary::Vocabulary::load(state.db_manager.pool()).await,
+        None => Default::default(),
+    };
+    let mut second_pass = match &parakeet_engine {
+        Some(engine) => {
+            let model = engine.get_current_model().await;
+            crate::audio::transcription::second_pass::SecondPass::prepare(&app, model.as_deref()).await
+        }
+        None => None,
+    };
     let mut all_transcripts: Vec<(String, f64, f64)> = Vec::new();
     let mut total_confidence = 0.0f32;
 
@@ -582,11 +593,12 @@ async fn run_import<R: Runtime>(
         // Transcribe
         let (text, conf) = if use_parakeet {
             let engine = parakeet_engine.as_ref().unwrap();
-            let text = engine
-                .transcribe_audio(std::mem::take(&mut segment.samples))
+            let copy = second_pass.is_some().then(|| segment.samples.clone());
+            let (text, conf) = engine
+                .transcribe_audio_with_confidence(std::mem::take(&mut segment.samples))
                 .await
                 .map_err(|e| anyhow!("Parakeet transcription failed on segment {}: {}", i, e))?;
-            (text, 0.9f32)
+            crate::audio::transcription::second_pass::improve(second_pass.as_mut(), copy, text, conf).await
         } else {
             let engine = whisper_engine.as_ref().unwrap();
             let (text, conf, _) = engine
@@ -599,11 +611,10 @@ async fn run_import<R: Runtime>(
         let trimmed = text.trim();
         if !trimmed.is_empty() {
             debug!(
-                "Segment {}/{}: {:.1}s, conf={:.2}, text='{}'",
-                i + 1, processable_count, segment_duration_sec, conf,
-                if trimmed.len() > 80 { let mut end = 80; while !trimmed.is_char_boundary(end) { end -= 1; } &trimmed[..end] } else { trimmed }
+                "Segment {}/{}: {:.1}s, conf={:.2}, {} chars",
+                i + 1, processable_count, segment_duration_sec, conf, trimmed.chars().count()
             );
-            all_transcripts.push((text, segment.start_timestamp_ms, segment.end_timestamp_ms));
+            all_transcripts.push((vocabulary.correct(&text), segment.start_timestamp_ms, segment.end_timestamp_ms));
             total_confidence += conf;
         } else {
             debug!("Segment {}/{}: {:.1}s — empty transcription", i + 1, processable_count, segment_duration_sec);

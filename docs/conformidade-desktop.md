@@ -4,6 +4,18 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 26/dez/2026: erros em português e acessibilidade (em andamento, sem versão)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Conteúdo | Erros aparecem em português, com a causa e o que fazer. O início de gravação que falha usa o aviso do app, não o alerta do navegador. | `lib/errorText.ts` e as telas que mostram erro |
+| Acessibilidade (§9) | Sete botões só de ícone ganharam nome para leitor de tela; os dois de editar e excluir seção aparecem ao receber foco. | `RecordingControls.tsx`, `DeviceSelection.tsx`, `OnboardingContainer.tsx`, `EditableTitle.tsx` e outros |
+| Falhas de tela | Um erro numa aba ou tela mostra um aviso com "Tentar de novo" só naquele lugar; a barra lateral e a gravação continuam. | `Shell/CrashNotice.tsx`, `app/error.tsx`, `app/global-error.tsx` |
+| Segurança (§17) | As chaves de API ficam no cofre do sistema (`secrets.rs`), não no banco. A do Meetily Plus não chega à tela. | `secrets.rs`, `database/repositories/setting.rs`, `meetily_plus.rs` |
+| Segurança (§17) | A chave de API não é mais escrita no console, e o app publicado não leva `console.log`. | `ConfigContext.tsx`, `SummaryModelSettings.tsx`, `useModelConfiguration.ts`, `next.config.js` |
+
+Nenhum comando nem atalho de menu mudou. Falta conferir no app aberto. Registro completo: [melhorias-2026-12.md](melhorias-2026-12.md).
+
 ## Rodada de 18/dez/2026: melhorias a partir das gravações reais
 
 As causas vieram da análise local de 107 reuniões (51 h) do próprio uso. Nenhum dado delas saiu da máquina nem entrou no repositório.

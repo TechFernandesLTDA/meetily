@@ -3,6 +3,7 @@ import { ModelConfig } from '@/components/ModelSettingsModal';
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import Analytics from '@/lib/analytics';
+import { errorText } from '@/lib/errorText';
 
 interface UseModelConfigurationProps {
   serverAddress: string | null;
@@ -90,7 +91,6 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
     const setupListener = async () => {
       const { listen } = await import('@tauri-apps/api/event');
       const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('Meeting details received model-config-updated event:', event.payload);
         setModelConfig(event.payload);
       });
 
@@ -151,7 +151,7 @@ export function useModelConfiguration({ serverAddress }: UseModelConfigurationPr
       await Analytics.trackSettingsChanged('model_config', `${payload.provider}_${payload.model}`);
     } catch (error) {
       console.error('Failed to save model config:', error);
-      toast.error("Não foi possível salvar as configurações de resumo", { description: String(error) });
+      toast.error("Não foi possível salvar as configurações de resumo", { description: errorText(error) });
       if (error instanceof Error) {
         setError(error.message);
       } else {

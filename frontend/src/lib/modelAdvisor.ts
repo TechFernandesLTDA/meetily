@@ -129,7 +129,7 @@ export function actionFor(model: AdvisorModel, report: AdvisorReport): AdvisorAc
   return 'download';
 }
 
-const CLOUD_PROVIDERS = ['openai', 'claude', 'groq', 'openrouter', 'custom-openai'];
+const CLOUD_PROVIDERS = ['openai', 'claude', 'groq', 'openrouter', 'custom-openai', 'meetily-plus'];
 
 /** A catalog model this much bigger than the suggested one is called heavy for the live help. */
 const HEAVY_FOR_LIVE_HELP = 1.5;

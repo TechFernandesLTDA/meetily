@@ -116,7 +116,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     }
                                 }}
                             >
-                                <SelectTrigger className='focus:ring-1 focus:ring-ring focus:border-primary'>
+                                <SelectTrigger aria-label="Provedor de transcrição" className='focus:ring-1 focus:ring-ring focus:border-primary'>
                                     <SelectValue placeholder="Selecione o provedor" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -137,7 +137,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                         setTranscriptModelConfig({ ...transcriptModelConfig, provider: uiProvider, model });
                                     }}
                                 >
-                                    <SelectTrigger className='focus:ring-1 focus:ring-ring focus:border-primary'>
+                                    <SelectTrigger aria-label="Modelo de transcrição" className='focus:ring-1 focus:ring-ring focus:border-primary'>
                                         <SelectValue placeholder="Selecione o modelo" />
                                     </SelectTrigger>
                                     <SelectContent>

@@ -23,6 +23,7 @@ import { useConfig } from '@/contexts/ConfigContext';
 import { LANGUAGES } from '@/constants/languages';
 import { useTranscriptionModels, ModelOption } from '@/hooks/useTranscriptionModels';
 import Analytics from '@/lib/analytics';
+import { errorMessageOf, errorText } from '@/lib/errorText';
 
 interface RetranscribeDialogProps {
   open: boolean;
@@ -176,7 +177,7 @@ export function RetranscribeDialog({
             await Analytics.trackError('enhance_transcript_failed', event.payload.error);
 
             setIsProcessing(false);
-            setError(event.payload.error);
+            setError(errorText(event.payload.error));
           }
         }
       );
@@ -223,8 +224,8 @@ export function RetranscribeDialog({
       });
     } catch (err: any) {
       setIsProcessing(false);
-      const errorMsg = typeof err === 'string' ? err : (err?.message || String(err));
-      setError(errorMsg);
+      const errorMsg = errorMessageOf(err);
+      setError(errorText(err));
 
       await Analytics.trackError('enhance_transcript_failed', errorMsg);
     }

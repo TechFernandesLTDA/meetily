@@ -25,6 +25,16 @@ pub struct TimestampedResult {
     pub text: String,
     pub timestamps: Vec<f32>,
     pub tokens: Vec<String>,
+    /// Geometric mean of the probabilities of the emitted tokens (0 to 1); 0 without text.
+    pub confidence: f32,
+}
+
+/// Log of the softmax probability of one logit. Works for raw logits and for logits that
+/// already are log-probabilities, because the softmax of those is themselves.
+fn log_softmax_at(logits: &[f32], index: usize) -> f32 {
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let sum: f32 = logits.iter().map(|value| (value - max).exp()).sum();
+    logits[index] - max - sum.ln()
 }
 
 #[derive(thiserror::Error, Debug)]
@@ -329,9 +339,9 @@ impl ParakeetModel {
         // Decode for each batch item
         let mut results = Vec::new();
         for (encodings, &encodings_len) in encoder_out.outer_iter().zip(encoder_out_lens.iter()) {
-            let (tokens, timestamps) =
+            let (tokens, timestamps, confidence) =
                 self.decode_sequence(&encodings.view(), encodings_len as usize)?;
-            let result = self.decode_tokens(tokens, timestamps);
+            let result = self.decode_tokens(tokens, timestamps, confidence);
             results.push(result);
         }
 
@@ -342,10 +352,11 @@ impl ParakeetModel {
         &mut self,
         encodings: &ArrayViewD<f32>, // [time_steps, 1024]
         encodings_len: usize,
-    ) -> Result<(Vec<i32>, Vec<usize>), ParakeetError> {
+    ) -> Result<(Vec<i32>, Vec<usize>, f32), ParakeetError> {
         let mut prev_state = self.create_decoder_state()?;
         let mut tokens = Vec::new();
         let mut timestamps = Vec::new();
+        let mut log_probability_sum = 0.0f32;
 
         let mut t = 0;
         let mut emitted_tokens = 0;
@@ -384,6 +395,7 @@ impl ParakeetModel {
 
             if token != self.blank_idx {
                 prev_state = new_state;
+                log_probability_sum += log_softmax_at(vocab_logits, token as usize);
                 tokens.push(token);
                 timestamps.push(t);
                 emitted_tokens += 1;
@@ -417,11 +429,16 @@ impl ParakeetModel {
             }
         }
 
+        let confidence = if tokens.is_empty() {
+            0.0
+        } else {
+            (log_probability_sum / tokens.len() as f32).exp()
+        };
 
-        Ok((tokens, timestamps))
+        Ok((tokens, timestamps, confidence))
     }
 
-    fn decode_tokens(&self, ids: Vec<i32>, timestamps: Vec<usize>) -> TimestampedResult {
+    fn decode_tokens(&self, ids: Vec<i32>, timestamps: Vec<usize>, confidence: f32) -> TimestampedResult {
         let tokens: Vec<String> = ids
             .iter()
             .filter_map(|&id| {
@@ -456,6 +473,7 @@ impl ParakeetModel {
             text,
             timestamps: float_timestamps,
             tokens,
+            confidence,
         }
     }
 
@@ -490,6 +508,17 @@ impl ParakeetModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_softmax_reads_raw_logits_and_log_probabilities_alike() {
+        let raw = [2.0f32, 1.0, 0.0];
+        let expected = (2.0f32.exp() / (2.0f32.exp() + 1.0f32.exp() + 1.0)).ln();
+        assert!((log_softmax_at(&raw, 0) - expected).abs() < 1e-5);
+        let logs = [0.7f32.ln(), 0.2f32.ln(), 0.1f32.ln()];
+        assert!((log_softmax_at(&logs, 1).exp() - 0.2).abs() < 1e-5);
+        // Large logits must not overflow.
+        assert!(log_softmax_at(&[500.0, 100.0], 0).abs() < 1e-5);
+    }
 
     fn read_wav_16k_mono(path: &Path) -> Vec<f32> {
         let wav = std::fs::read(path).unwrap();

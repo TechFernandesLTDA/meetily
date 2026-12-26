@@ -61,7 +61,7 @@ export function SetupOverviewStep() {
                             <TooltipProvider>
                             <Tooltip>
                                 <TooltipTrigger asChild>
-                                <button className="text-muted-foreground/80 hover:text-muted-foreground">
+                                <button type="button" aria-label="Sobre os provedores de resumo" className="text-muted-foreground/80 hover:text-muted-foreground">
                                     <Info className="w-4 h-4" />
                                 </button>
                                 </TooltipTrigger>

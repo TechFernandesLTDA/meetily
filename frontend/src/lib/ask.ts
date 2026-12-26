@@ -99,6 +99,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   groq: 'Groq',
   openrouter: 'OpenRouter',
   'custom-openai': 'servidor OpenAI personalizado',
+  'meetily-plus': 'Meetily Plus (nuvem)',
 };
 
 export function providerLabel(provider: string): string {

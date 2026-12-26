@@ -28,6 +28,7 @@ import { TopBar } from '@/components/Shell/TopBar';
 import { IconButton } from '@/components/ui/icon-button';
 import { Copy, Languages, SlidersHorizontal } from 'lucide-react';
 import { formatElapsed } from '@/lib/elapsed';
+import { errorText } from '@/lib/errorText';
 
 
 // Resting shape of the level bars; while recording they move with a CSS animation.
@@ -176,7 +177,7 @@ export default function Home() {
       }
     } catch (error) {
       toast.error('Não foi possível recuperar a reunião', {
-        description: error instanceof Error ? error.message : 'Erro desconhecido',
+        description: errorText(error, 'Erro desconhecido'),
       });
       throw error;
     }

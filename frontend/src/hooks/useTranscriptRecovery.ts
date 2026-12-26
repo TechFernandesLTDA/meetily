@@ -12,6 +12,7 @@ import { storageService } from '@/services/storageService';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
 import { toast } from 'sonner';
 import { transcriptFromStored } from '@/lib/transcriptUpdate';
+import { errorText } from '@/lib/errorText';
 
 interface AudioRecoveryStatus {
   status: string; // "success" | "partial" | "failed" | "none"
@@ -150,7 +151,7 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
             status: 'failed',
             chunk_count: 0,
             estimated_duration_seconds: 0,
-            message: error instanceof Error ? error.message : 'Erro desconhecido'
+            message: errorText(error, 'Erro desconhecido')
           };
         }
       } else {

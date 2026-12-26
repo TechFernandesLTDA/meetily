@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+use crate::sync_ext::LockExt;
 use std::sync::Arc;
 use anyhow::Result;
 use cpal::traits::{DeviceTrait, StreamTrait};
@@ -331,7 +333,7 @@ impl AudioStream {
 
         let delivery = Arc::new(AtomicBool::new(delivering));
         let worker_delivery = delivery.clone();
-        let session_cancel = state.capture_cancel.lock().unwrap().clone();
+        let session_cancel = state.capture_cancel.lock_or_recover().clone();
         let worker_stop = should_stop.clone();
         let worker_error = Arc::new(std::sync::Mutex::new(None));
         let worker_error_out = worker_error.clone();
@@ -350,8 +352,8 @@ impl AudioStream {
                 let _ = ready_tx.send(());
             }) {
                 warn!("Linux capture failed: {}", e);
-                *worker_error_out.lock().unwrap() = Some(e.to_string());
-                if !state.capture_cancel.lock().unwrap().load(std::sync::atomic::Ordering::Acquire) {
+                *worker_error_out.lock_or_recover() = Some(e.to_string());
+                if !state.capture_cancel.lock_or_recover().load(std::sync::atomic::Ordering::Acquire) {
                     state.report_error(super::recording_state::AudioError::LinuxCapture(e.to_string()));
                 }
             }
@@ -364,7 +366,7 @@ impl AudioStream {
                 ready = &mut ready_rx => {
                     if ready.is_err() {
                         let _ = task.await;
-                        return Err(anyhow::anyhow!(worker_error.lock().unwrap().clone().unwrap_or_else(|| "Audio startup cancelled".into())));
+                        return Err(anyhow::anyhow!(worker_error.lock_or_recover().clone().unwrap_or_else(|| "Audio startup cancelled".into())));
                     }
                     break;
                 }
@@ -428,7 +430,7 @@ impl AudioStream {
 
         let delivery = Arc::new(AtomicBool::new(delivering));
         let worker_delivery = delivery.clone();
-        let session_cancel = state.capture_cancel.lock().unwrap().clone();
+        let session_cancel = state.capture_cancel.lock_or_recover().clone();
         let worker_stop = should_stop.clone();
         let worker_error = Arc::new(std::sync::Mutex::new(None));
         let worker_error_out = worker_error.clone();
@@ -450,8 +452,8 @@ impl AudioStream {
                 let _ = ready_tx.send(());
             }) {
                 warn!("Linux capture failed: {}", e);
-                *worker_error_out.lock().unwrap() = Some(e.to_string());
-                if !state.capture_cancel.lock().unwrap().load(std::sync::atomic::Ordering::Acquire) {
+                *worker_error_out.lock_or_recover() = Some(e.to_string());
+                if !state.capture_cancel.lock_or_recover().load(std::sync::atomic::Ordering::Acquire) {
                     state.report_error(super::recording_state::AudioError::LinuxCapture(e.to_string()));
                 }
             }
@@ -472,7 +474,7 @@ impl AudioStream {
                 ready = &mut ready_rx => {
                     if ready.is_err() {
                         let _ = task.await;
-                        return Err(anyhow::anyhow!(worker_error.lock().unwrap().clone().unwrap_or_else(|| "Audio startup cancelled".into())));
+                        return Err(anyhow::anyhow!(worker_error.lock_or_recover().clone().unwrap_or_else(|| "Audio startup cancelled".into())));
                     }
                     break;
                 }
@@ -663,7 +665,7 @@ impl AudioStream {
                 if let Some(task_handle) = task {
                     task_handle.await.map_err(|e| anyhow::anyhow!("Audio worker failed: {}", e))?;
                 }
-                if let Some(error) = worker_error.lock().unwrap().as_ref() {
+                if let Some(error) = worker_error.lock_or_recover().as_ref() {
                     return Err(anyhow::anyhow!(error.clone()));
                 }
             }
@@ -754,7 +756,7 @@ impl AudioStreamManager {
                     #[cfg(target_os = "linux")]
                     {
                         let message = e.to_string();
-                        let cancelled = self.state.capture_cancel.lock().unwrap().load(std::sync::atomic::Ordering::Acquire);
+                        let cancelled = self.state.capture_cancel.lock_or_recover().load(std::sync::atomic::Ordering::Acquire);
                         // Worker failures before readiness were already reported with the same text.
                         let already_reported = matches!(
                             self.state.get_last_error(),
@@ -1037,9 +1039,9 @@ mod linux_startup_tests {
         let state = RecordingState::new();
         let messages = Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = messages.clone();
-        state.set_error_callback(move |error| captured.lock().unwrap().push(error.user_message().to_string()));
+        state.set_error_callback(move |error| captured.lock_or_recover().push(error.user_message().to_string()));
         start_with_failing_system(&mut AudioStreamManager::new(state.clone())).await;
-        let messages = messages.lock().unwrap();
+        let messages = messages.lock_or_recover();
         assert_eq!(messages.len(), 1);
         assert!(messages[0].contains("system unavailable"));
         assert!(messages[0].contains("microphone only"));
@@ -1048,7 +1050,7 @@ mod linux_startup_tests {
     #[tokio::test]
     async fn cancelled_system_start_does_not_notify() {
         let state = RecordingState::new();
-        state.capture_cancel.lock().unwrap().store(true, std::sync::atomic::Ordering::Release);
+        state.capture_cancel.lock_or_recover().store(true, std::sync::atomic::Ordering::Release);
         let count = counting_callback(&state);
         start_with_failing_system(&mut AudioStreamManager::new(state.clone())).await;
         assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 0);

@@ -161,6 +161,7 @@ pub async fn import_and_initialize_database(
         })?;
 
     // Update app state with the new manager
+    super::move_saved_keys(db_manager.pool().clone());
     app.manage(AppState { db_manager });
 
     info!("Legacy database imported and initialized successfully");

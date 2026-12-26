@@ -1,4 +1,5 @@
 // Backend configuration for system audio capture
+use crate::sync_ext::RwLockExt;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
 use once_cell::sync::Lazy;
@@ -109,13 +110,13 @@ impl BackendConfig {
 
     /// Get current backend
     pub fn get(&self) -> AudioCaptureBackend {
-        *self.current_backend.read().unwrap()
+        *self.current_backend.read_or_recover()
     }
 
     /// Set current backend
     pub fn set(&self, backend: AudioCaptureBackend) {
         info!("Switching audio capture backend to: {:?}", backend);
-        *self.current_backend.write().unwrap() = backend;
+        *self.current_backend.write_or_recover() = backend;
     }
 
     /// Get available backends

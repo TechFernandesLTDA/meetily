@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { useSidebar } from '@/components/Sidebar/SidebarProvider';
 import { useFeatures } from '@/contexts/FeatureContext';
 import { meetingMatchesQuery, meetingSubtitle, type MeetingOrg } from '@/lib/organize';
+import { errorText } from '@/lib/errorText';
 
 interface AskAnswer {
   answer: string;
@@ -68,7 +69,7 @@ export function SearchDialog({ open, onOpenChange, onOpenMeeting }: SearchDialog
     try {
       setAnswer(await invoke<AskAnswer>('search_meetings', { question: trimmed }));
     } catch (error) {
-      setAskError(error instanceof Error ? error.message : String(error));
+      setAskError(errorText(error));
     } finally {
       setIsAsking(false);
     }

@@ -15,6 +15,7 @@ import {
 } from '@/lib/organize';
 import { listenAutopilotEvents, listRunningAutopilot } from '@/lib/autopilot';
 import { onWorkspaceEvents, participantsIndex } from '@/lib/workspace';
+import { errorText } from '@/lib/errorText';
 
 const COLLAPSED_STORAGE_KEY = 'meetily.sidebar.collapsed';
 const GROUP_BY_STORAGE_KEY = 'meetily.sidebar.groupBy';
@@ -398,7 +399,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
             start: processId,
             end: null,
             data: null,
-            error: error instanceof Error ? error.message : 'Erro desconhecido',
+            error: errorText(error, 'Erro desconhecido'),
           });
         } catch (callbackError) {
           console.error('Failed to handle summary polling error:', callbackError);

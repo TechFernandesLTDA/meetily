@@ -38,6 +38,14 @@ pub async fn load_context_settings(pool: &SqlitePool) -> Result<ContextSettings,
     .normalized())
 }
 
+/// Only the terms of the glossary, for the spelling of names in the transcript.
+pub async fn load_glossary_terms(pool: &SqlitePool) -> Vec<String> {
+    load_context_settings(pool)
+        .await
+        .map(|settings| settings.glossary_entries().into_iter().map(|entry| entry.term).collect())
+        .unwrap_or_default()
+}
+
 pub async fn save_context_settings(pool: &SqlitePool, settings: &ContextSettings) -> Result<(), sqlx::Error> {
     let settings = settings.clone().normalized();
     sqlx::query(

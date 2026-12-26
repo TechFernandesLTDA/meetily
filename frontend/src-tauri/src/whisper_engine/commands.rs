@@ -1,3 +1,4 @@
+use crate::sync_ext::LockExt;
 use crate::whisper_engine::{is_download_cancelled, CancelDownloadOutcome, ModelInfo, WhisperEngine};
 use std::sync::{Arc, Mutex};
 use std::path::PathBuf;
@@ -28,18 +29,18 @@ pub fn set_models_directory<R: Runtime>(app: &AppHandle<R>) {
 
     log::info!("Models directory set to: {}", models_dir.display());
 
-    let mut guard = MODELS_DIR.lock().unwrap();
+    let mut guard = MODELS_DIR.lock_or_recover();
     *guard = Some(models_dir);
 }
 
 /// Get the configured models directory
 fn get_models_directory() -> Option<PathBuf> {
-    MODELS_DIR.lock().unwrap().clone()
+    MODELS_DIR.lock_or_recover().clone()
 }
 
 #[command]
 pub async fn whisper_init() -> Result<(), String> {
-    let mut guard = WHISPER_ENGINE.lock().unwrap();
+    let mut guard = WHISPER_ENGINE.lock_or_recover();
     if guard.is_some() {
         return Ok(());
     }
@@ -54,7 +55,7 @@ pub async fn whisper_init() -> Result<(), String> {
 #[command]
 pub async fn whisper_get_available_models() -> Result<Vec<ModelInfo>, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -129,7 +130,7 @@ pub async fn whisper_load_model(
     model_name: String
 ) -> Result<(), String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -180,7 +181,7 @@ pub async fn whisper_load_model(
 #[command]
 pub async fn whisper_get_current_model() -> Result<Option<String>, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -194,7 +195,7 @@ pub async fn whisper_get_current_model() -> Result<Option<String>, String> {
 #[command]
 pub async fn whisper_is_model_loaded() -> Result<bool, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -208,7 +209,7 @@ pub async fn whisper_is_model_loaded() -> Result<bool, String> {
 #[command]
 pub async fn whisper_has_available_models() -> Result<bool, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -233,7 +234,7 @@ pub async fn whisper_has_available_models() -> Result<bool, String> {
 #[command]
 pub async fn whisper_validate_model_ready() -> Result<String, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -281,7 +282,7 @@ pub async fn whisper_validate_model_ready_with_config<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<String, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -387,7 +388,7 @@ pub async fn whisper_validate_model_ready_with_config<R: tauri::Runtime>(
 #[command]
 pub async fn whisper_transcribe_audio(audio_data: Vec<f32>) -> Result<String, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -406,7 +407,7 @@ pub async fn whisper_transcribe_audio(audio_data: Vec<f32>) -> Result<String, St
 #[command]
 pub async fn whisper_get_models_directory() -> Result<String, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -424,7 +425,7 @@ pub async fn whisper_download_model(
     model_name: String,
 ) -> Result<(), String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -494,7 +495,7 @@ pub async fn whisper_download_model(
 #[command]
 pub async fn whisper_cancel_download(model_name: String) -> Result<CancelDownloadOutcome, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 
@@ -511,7 +512,7 @@ pub async fn whisper_cancel_download(model_name: String) -> Result<CancelDownloa
 #[command]
 pub async fn whisper_delete_corrupted_model(model_name: String) -> Result<String, String> {
     let engine = {
-        let guard = WHISPER_ENGINE.lock().unwrap();
+        let guard = WHISPER_ENGINE.lock_or_recover();
         guard.as_ref().cloned()
     };
 

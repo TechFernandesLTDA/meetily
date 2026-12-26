@@ -18,6 +18,7 @@ import {
   loadFallbackChain,
   loadReasoningEffort,
 } from '@/lib/llmProviders';
+import { errorText } from '@/lib/errorText';
 
 export interface OllamaModel {
   name: string;
@@ -236,7 +237,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         setModels(modelList);
         setError('');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Não foi possível carregar os modelos do Ollama');
+        setError(errorText(err, 'Não foi possível carregar os modelos do Ollama'));
         console.error('Error loading models:', err);
       }
     };
@@ -377,7 +378,6 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     const setupListener = async () => {
       const { listen } = await import('@tauri-apps/api/event');
       const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('[ConfigContext] Received model-config-updated event:', event.payload);
         setModelConfig(event.payload);
 
         // Update provider-specific key when config changes
@@ -410,7 +410,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.error('Failed to load device preferences:', error);
-        toast.error('Não foi possível carregar os dispositivos de gravação salvos', { description: String(error) });
+        toast.error('Não foi possível carregar os dispositivos de gravação salvos', { description: errorText(error) });
       }
     };
     loadDevicePreferences();
@@ -425,6 +425,7 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     openai: ['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo'],
     'builtin-ai': [],
     'custom-openai': [],
+    'meetily-plus': ['meetily-plus-fast'],
   };
 
   // Toggle confidence indicator with localStorage persistence

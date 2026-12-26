@@ -576,11 +576,7 @@ pub(crate) async fn load_hint(pool: &SqlitePool) -> SummaryHint {
         .ok()
         .flatten()
         .unwrap_or_default();
-    let custom = if config.provider.eq_ignore_ascii_case("custom-openai") {
-        SettingsRepository::get_custom_openai_config(pool).await.ok().flatten()
-    } else {
-        None
-    };
+    let custom = SettingsRepository::get_openai_compatible_server(pool, &config.provider).await.ok().flatten();
     SummaryHint {
         provider: config.provider,
         model: config.model,

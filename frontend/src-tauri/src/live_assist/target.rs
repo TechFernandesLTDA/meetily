@@ -47,7 +47,7 @@ pub struct LlmTarget {
 pub fn provider_is_cloud(name: &str) -> bool {
     matches!(
         name.trim().to_ascii_lowercase().as_str(),
-        "openai" | "claude" | "groq" | "openrouter" | "custom-openai"
+        "openai" | "claude" | "groq" | "openrouter" | "custom-openai" | crate::meetily_plus::PROVIDER
     )
 }
 

@@ -11,7 +11,7 @@ Meetily is built on the principle that your meeting data should remain private a
 ### Local-First Processing
 - **Meeting transcription**: Processed entirely on your device using local Whisper models
 - **Audio recordings**: Never transmitted to external servers
-- **Meeting content**: Remains on your infrastructure
+- **Meeting content**: Remains on your device, unless you choose a cloud AI provider (see [LLM Providers](#llm-providers-optional) and [Meetily Plus](#meetily-plus-optional-cloud-ai))
 - **AI summaries**: Generated locally or through your chosen LLM provider
 
 Official builds may fetch seasonal assets from meetily.ai.
@@ -67,10 +67,30 @@ When enabled, analytics helps us with:
 ## Third-Party Services
 
 ### LLM Providers (Optional)
-If you choose to use external LLM providers:
+If you choose an external LLM provider, the transcript text and your questions are sent to it, and its own privacy policy applies:
 - **Anthropic Claude**: Subject to Anthropic's privacy policy
 - **Groq**: Subject to Groq's privacy policy
+- **OpenAI**, **OpenRouter** or a server you configure: Subject to that service's privacy policy
 - **Local Ollama**: Processed entirely on your device
+
+### Meetily Plus (Optional Cloud AI)
+Meetily Live Plus can use a cloud AI run by Tech Fernandes (R L Fernandes LTDA, Brazil). It is off until you start the free trial or enter a key.
+
+**What is sent, only while Meetily Plus is the selected provider:**
+- The transcript text, your notes and your questions, needed to write the answer. Audio is never sent.
+- Your Meetily Plus key, and a one-way code of the meeting's internal number, used to count meetings.
+
+**Who processes it:** the text goes through the Tech Fernandes server (techfernandes.com.br) and is processed by DeepSeek, an AI company based in China. According to [its privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) and [terms of use](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html), read on December 26, 2026, data is stored in China, no fixed period is given for keeping it, and inputs and outputs may be used, after de-identification, to improve its services and models. We found no way to refuse this that is specific to its API. Do not use Meetily Plus for conversations that must not leave your computer or your country.
+
+**What the Tech Fernandes server keeps:** it does not store the text or the answer, which only pass through memory. It keeps:
+- per key: the number of tokens and meetings used, and dates;
+- per meeting: the one-way code above and its date;
+- for the free trial: a one-way code of the computer's identifier, one of the network address, and the date. The original identifier is never sent;
+- in the service log: network address, route and time, replaced as the log fills up.
+
+These records are not erased after a fixed period, and backups are kept for up to 12 months.
+
+**How to stop:** choose another provider and remove the key in Settings. Everything else in the app keeps working on your device.
 
 ### Analytics Service (Optional)
 - **PostHog**: Used for usage analytics when enabled
@@ -96,7 +116,8 @@ If you choose to use external LLM providers:
 
 ### Local Security
 - Data encrypted at rest using your device's security features
-- No transmission of sensitive meeting data
+- API keys are kept in the system vault (macOS Keychain, Windows Credential Manager or the Linux Secret Service); if it is not available, in the app's local database
+- Meeting data is only transmitted to the cloud provider you choose
 - Standard file system permissions protect your data
 
 ### Open Source Transparency

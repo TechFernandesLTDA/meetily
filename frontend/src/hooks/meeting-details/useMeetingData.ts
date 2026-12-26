@@ -5,6 +5,7 @@ import { CurrentMeeting, useSidebar } from '@/components/Sidebar/SidebarProvider
 import { invoke as invokeTauri } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { hasVisibleSummaryContent } from '@/lib/summary-content';
+import { errorText } from '@/lib/errorText';
 
 interface UseMeetingDataProps {
   meeting: any;
@@ -67,7 +68,7 @@ export function useMeetingData({ meeting, summaryData, onMeetingUpdated }: UseMe
       toast.success("Alterações salvas");
     } catch (error) {
       console.error('Failed to save changes:', error);
-      toast.error("Não foi possível salvar as alterações", { description: String(error) });
+      toast.error("Não foi possível salvar as alterações", { description: errorText(error) });
     } finally {
       setIsSaving(false);
     }

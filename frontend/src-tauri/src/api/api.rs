@@ -518,6 +518,7 @@ pub async fn api_get_model_config<R: Runtime>(
             match SettingsRepository::get_api_key(pool, &config.provider).await {
                 Ok(api_key) => {
                     log_info!("Successfully retrieved model config and API key.");
+                    let api_key = api_key.filter(|_| config.provider != crate::meetily_plus::PROVIDER);
                     Ok(Some(ModelConfig {
                         provider: config.provider,
                         model: config.model,
@@ -581,8 +582,10 @@ pub async fn api_save_model_config<R: Runtime>(
     }
 
     // Skip API key saving for custom-openai provider (it uses customOpenAIConfig JSON instead)
+    // and for Meetily Plus: its key is saved only after the server accepts it, and the window
+    // may still hold the key of the provider chosen before.
     if let Some(key) = api_key {
-        if !key.is_empty() && provider != "custom-openai" {
+        if !key.is_empty() && provider != "custom-openai" && provider != crate::meetily_plus::PROVIDER {
             log_info!("🔑 API key provided, saving...");
             if let Err(e) = SettingsRepository::save_api_key(pool, &provider, &key).await {
                 log_error!("❌ Failed to save API key: {}", e);
@@ -615,6 +618,9 @@ pub async fn api_get_api_key<R: Runtime>(
         "api_get_api_key called (native) for provider '{}'",
         &provider
     );
+    if provider == crate::meetily_plus::PROVIDER {
+        return Ok(String::new());
+    }
     match SettingsRepository::get_api_key(&state.db_manager.pool(), &provider).await {
         Ok(key) => {
             log_info!(

@@ -523,7 +523,8 @@ async fn run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bool) -> 
         summary_grace: if forced { Duration::ZERO } else { SUMMARY_GRACE },
     };
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let outcome = pipeline(&engine, &pool, meeting_id, &settings, &configured, local.as_ref(), &today).await;
+    let work = pipeline(&engine, &pool, meeting_id, &settings, &configured, local.as_ref(), &today);
+    let outcome = crate::meetily_plus::for_meeting(meeting_id, work).await;
     let status = match &outcome {
         Ok(Outcome::Skipped(_)) => STATUS_SKIPPED.to_string(),
         Ok(Outcome::Finished(status)) => status.clone(),

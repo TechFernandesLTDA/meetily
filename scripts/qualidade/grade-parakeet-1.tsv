@@ -1,0 +1,8 @@
+app-atual	
+emissoes10	max_tokens=10
+vazio-0.5	blank=0.5
+vazio-1	blank=1
+vazio-2	blank=2
+silencio-500	pad_ms=500
+volume-0.05	ganho=0.05
+volume-e-silencio	ganho=0.05,pad_ms=500

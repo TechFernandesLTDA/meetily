@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { organizeMeeting, updateMeetingClassification, type MeetingOrg } from '@/lib/organize';
 import { ClassifyDialog } from './ClassifyDialog';
+import { errorText } from '@/lib/errorText';
 
 export interface MeetingActions {
   /** Abre o diálogo de renomear. */
@@ -72,7 +73,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to update meeting title:', error);
       toast.error('Não foi possível atualizar o título', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
       return false;
     }
@@ -102,7 +103,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
       console.error('Failed to organize meeting:', error);
       toast.error('Não foi possível gerar o título', {
         id: toastId,
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     } finally {
       setBusyIds((current) => {
@@ -120,7 +121,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to pin meeting:', error);
       toast.error(meeting.pinned ? 'Não foi possível desafixar' : 'Não foi possível fixar', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     }
   }, [upsertOrganizedMeeting]);
@@ -138,7 +139,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to delete meeting:', error);
       toast.error('Não foi possível excluir a reunião', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     }
   };

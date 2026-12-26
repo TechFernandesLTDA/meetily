@@ -46,6 +46,10 @@ pub enum ChunkSizePreference {
     Quality,    // Larger chunks for accuracy
 }
 
+/// whisper.cpp ignores `beam_size` above zero: it samples a single candidate instead. The
+/// fallback for a doubtful segment still raises the temperature on its own.
+const WHISPER_TEMPERATURE: f32 = 0.0;
+
 /// Memory assumed when the system does not report it.
 const FALLBACK_MEMORY_GB: u8 = 8;
 
@@ -131,24 +135,15 @@ impl HardwareProfile {
         gb.clamp(1.0, u8::MAX as f64) as u8
     }
 
-    /// Beam size the live path used while memory was assumed to be 8 GB. The tier now
-    /// follows the real memory, but a larger beam must not come with it: transcription
-    /// latency stays where it was.
-    fn latency_safe_beam_size(&self, tier_beam_size: usize) -> usize {
-        let baseline_tier = Self::calculate_performance_tier(
-            self.cpu_cores,
-            &self.gpu_type,
-            self.memory_gb.min(FALLBACK_MEMORY_GB),
-        );
-        tier_beam_size.min(Self::tier_beam_size(baseline_tier))
-    }
-
+    /// Candidates kept while decoding. Only the top tier pays for more than one: with other
+    /// people talking in the background, 5 took the word error rate from 21.7% to 18.6%
+    /// (large-v3-turbo, public pt-BR speech), and the slowest model still ran 9 times faster
+    /// than speech. 3 did not hold up on clips kept out of the choice.
+    /// Measurements: `docs/melhorias-2026-12.md`.
     fn tier_beam_size(tier: PerformanceTier) -> usize {
         match tier {
             PerformanceTier::Ultra => 5,
-            PerformanceTier::High => 3,
-            PerformanceTier::Medium => 2,
-            PerformanceTier::Low => 1,
+            PerformanceTier::High | PerformanceTier::Medium | PerformanceTier::Low => 1,
         }
     }
 
@@ -237,12 +232,12 @@ impl HardwareProfile {
 
     /// Generate adaptive Whisper configuration based on hardware
     pub fn get_whisper_config(&self) -> AdaptiveWhisperConfig {
-        // Windows-specific override: Always use beam size 2 for stability
+        // Windows builds run on the CPU: a single candidate.
         #[cfg(target_os = "windows")]
         {
             return AdaptiveWhisperConfig {
-                beam_size: 2,
-                temperature: 0.2,
+                beam_size: 1,
+                temperature: WHISPER_TEMPERATURE,
                 use_gpu: self.has_gpu_acceleration,
                 max_threads: Some(self.cpu_cores.min(8) as usize),
                 chunk_size_preference: ChunkSizePreference::Balanced,
@@ -254,29 +249,29 @@ impl HardwareProfile {
         {
             match self.performance_tier {
                 PerformanceTier::Ultra => AdaptiveWhisperConfig {
-                    beam_size: self.latency_safe_beam_size(Self::tier_beam_size(PerformanceTier::Ultra)),
-                    temperature: 0.1,
+                    beam_size: Self::tier_beam_size(PerformanceTier::Ultra),
+                    temperature: WHISPER_TEMPERATURE,
                     use_gpu: self.has_gpu_acceleration,
                     max_threads: Some(self.cpu_cores.min(8) as usize),
                     chunk_size_preference: ChunkSizePreference::Quality,
                 },
                 PerformanceTier::High => AdaptiveWhisperConfig {
-                    beam_size: self.latency_safe_beam_size(Self::tier_beam_size(PerformanceTier::High)),
-                    temperature: 0.2,
+                    beam_size: Self::tier_beam_size(PerformanceTier::High),
+                    temperature: WHISPER_TEMPERATURE,
                     use_gpu: self.has_gpu_acceleration,
                     max_threads: Some(self.cpu_cores.min(6) as usize),
                     chunk_size_preference: ChunkSizePreference::Balanced,
                 },
                 PerformanceTier::Medium => AdaptiveWhisperConfig {
-                    beam_size: self.latency_safe_beam_size(Self::tier_beam_size(PerformanceTier::Medium)),
-                    temperature: 0.3,
+                    beam_size: Self::tier_beam_size(PerformanceTier::Medium),
+                    temperature: WHISPER_TEMPERATURE,
                     use_gpu: self.has_gpu_acceleration,
                     max_threads: Some(self.cpu_cores.min(4) as usize),
                     chunk_size_preference: ChunkSizePreference::Balanced,
                 },
                 PerformanceTier::Low => AdaptiveWhisperConfig {
                     beam_size: Self::tier_beam_size(PerformanceTier::Low),
-                    temperature: 0.4,
+                    temperature: WHISPER_TEMPERATURE,
                     use_gpu: false, // Force CPU to avoid GPU overhead on weak hardware
                     max_threads: Some(2),
                     chunk_size_preference: ChunkSizePreference::Fast,
@@ -373,19 +368,22 @@ mod tests {
 
     #[cfg(not(target_os = "windows"))]
     #[test]
-    fn more_memory_does_not_raise_the_beam_size() {
+    fn only_the_top_tier_pays_for_more_candidates() {
+        let beam = |cores, gpu, memory| profile(cores, gpu, memory).get_whisper_config().beam_size;
+        assert_eq!(beam(10, GpuType::Metal, 32), 5);
+        assert_eq!(beam(8, GpuType::Metal, 8), 1);
+        assert_eq!(beam(12, GpuType::Vulkan, 64), 1);
+        assert_eq!(beam(12, GpuType::None, 64), 1);
+    }
+
+    /// Above zero whisper.cpp would silently drop the beam.
+    #[test]
+    fn whisper_always_starts_without_sampling() {
         for gpu in [GpuType::Metal, GpuType::Cuda, GpuType::Vulkan, GpuType::None] {
-            for cores in [2u8, 4, 6, 8, 12] {
-                let assumed_8gb = profile(cores, gpu, 8).get_whisper_config().beam_size;
-                for memory in [8u8, 16, 32, 64, 128] {
-                    let beam = profile(cores, gpu, memory).get_whisper_config().beam_size;
-                    assert_eq!(beam, assumed_8gb, "{:?} {} cores {} GB", gpu, cores, memory);
-                }
-                // Less than 8 GB may only lower it.
-                assert!(profile(cores, gpu, 4).get_whisper_config().beam_size <= assumed_8gb);
+            for memory in [4u8, 8, 16, 64] {
+                assert_eq!(profile(8, gpu, memory).get_whisper_config().temperature, 0.0);
             }
         }
-        assert_eq!(profile(10, GpuType::Metal, 32).get_whisper_config().beam_size, 3);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 // Core Audio implementation for macOS system audio capture
 
 #[cfg(target_os = "macos")]
+use crate::sync_ext::LockExt;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -316,7 +317,7 @@ fn process_audio_data(ctx: &mut AudioContext, data: &[f32]) {
 
     if pushed > 0 {
         let should_wake = {
-            let mut waker_state = ctx.waker_state.lock().unwrap();
+            let mut waker_state = ctx.waker_state.lock_or_recover();
             if !waker_state.has_data {
                 waker_state.has_data = true;
                 waker_state.waker.take()
@@ -363,7 +364,7 @@ impl Stream for CoreAudioStream {
 
         // No data available, register waker and return pending
         {
-            let mut state = self.waker_state.lock().unwrap();
+            let mut state = self.waker_state.lock_or_recover();
             state.has_data = false;
             state.waker = Some(cx.waker().clone());
         }

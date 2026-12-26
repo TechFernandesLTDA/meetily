@@ -165,7 +165,7 @@ export default function AnalyticsConsentSwitch() {
 
         <div className="flex items-center justify-between p-3 bg-muted rounded-lg border border-border">
           <div>
-            <h3 className="text-sm font-medium text-foreground">Ativar dados de uso</h3>
+            <h3 id="analytics-consent-label" className="text-sm font-medium text-foreground">Ativar dados de uso</h3>
             <p className="text-sm text-muted-foreground">
               {isProcessing ? 'Atualizando...' : 'Desativado até você ativar'}
             </p>
@@ -175,6 +175,7 @@ export default function AnalyticsConsentSwitch() {
               <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
             )}
             <Switch
+              aria-labelledby="analytics-consent-label"
               checked={isAnalyticsOptedIn}
               onCheckedChange={handleToggle}
               disabled={isProcessing}

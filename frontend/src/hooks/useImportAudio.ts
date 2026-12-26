@@ -4,6 +4,7 @@ import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import Analytics from '@/lib/analytics';
 import { applyPinnedSummaryLanguageToMeeting } from '@/lib/summary-language-preferences';
 import { toast } from 'sonner';
+import { errorMessageOf, errorText } from '@/lib/errorText';
 
 export interface AudioFileInfo {
   path: string;
@@ -137,8 +138,8 @@ export function useImportAudio({
           await Analytics.trackError('import_audio_failed', event.payload.error);
 
           setStatus('error');
-          setError(event.payload.error);
-          onErrorRef.current?.(event.payload.error);
+          setError(errorText(event.payload.error));
+          onErrorRef.current?.(errorText(event.payload.error));
         }
       );
       if (cleanedUpRef.current) {
@@ -175,7 +176,7 @@ export function useImportAudio({
       }
     } catch (err: any) {
       setStatus('error');
-      const errorMsg = typeof err === 'string' ? err : (err?.message || String(err) || 'Não foi possível validar o arquivo');
+      const errorMsg = errorText(err, 'Não foi possível validar o arquivo');
       setError(errorMsg);
       onErrorRef.current?.(errorMsg);
       return null;
@@ -194,7 +195,7 @@ export function useImportAudio({
       return result;
     } catch (err: any) {
       setStatus('error');
-      const errorMsg = typeof err === 'string' ? err : (err?.message || String(err) || 'Não foi possível validar o arquivo');
+      const errorMsg = errorText(err, 'Não foi possível validar o arquivo');
       setError(errorMsg);
       onErrorRef.current?.(errorMsg);
       return null;
@@ -235,12 +236,13 @@ export function useImportAudio({
         });
       } catch (err: any) {
         setStatus('error');
-        const errorMsg = typeof err === 'string' ? err : (err?.message || String(err) || 'Não foi possível iniciar a importação');
-        setError(errorMsg);
+        const errorMsg = errorMessageOf(err);
+        const shown = errorText(err, 'Não foi possível iniciar a importação');
+        setError(shown);
 
         await Analytics.trackError('import_audio_failed', errorMsg);
 
-        onErrorRef.current?.(errorMsg);
+        onErrorRef.current?.(shown);
       }
     },
     [fileInfo]

@@ -14,6 +14,7 @@ import {
   WhisperAPI
 } from '../lib/whisper';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { errorText } from '@/lib/errorText';
 
 interface ModelManagerProps {
   selectedModel?: string;
@@ -173,9 +174,9 @@ export function ModelManager({
         setInitialized(true);
       } catch (err) {
         console.error('Failed to initialize Whisper:', err);
-        setError(err instanceof Error ? err.message : 'Não foi possível carregar os modelos');
+        setError(errorText(err, 'Não foi possível carregar os modelos'));
         toast.error('Não foi possível carregar os modelos de transcrição', {
-          description: err instanceof Error ? err.message : 'Erro desconhecido',
+          description: errorText(err, 'Erro desconhecido'),
           duration: 5000
         });
       } finally {
@@ -350,7 +351,7 @@ export function ModelManager({
     } catch (err) {
       console.error('Failed to cancel download:', err);
       toast.error('Não foi possível cancelar o download', {
-        description: err instanceof Error ? err.message : 'Erro desconhecido',
+        description: errorText(err, 'Erro desconhecido'),
         duration: 4000
       });
     }
@@ -388,7 +389,7 @@ export function ModelManager({
         return newSet;
       });
 
-      const errorMessage = err instanceof Error ? err.message : 'Falha no download';
+      const errorMessage = errorText(err, 'Falha no download');
       setModels(prev =>
         prev.map(model =>
           model.name === modelName ? { ...model, status: { Error: errorMessage } } : model
@@ -436,7 +437,7 @@ export function ModelManager({
     } catch (err) {
       console.error('Failed to delete model:', err);
       toast.error(`Não foi possível excluir ${displayName}`, {
-        description: err instanceof Error ? err.message : 'Falha ao excluir',
+        description: errorText(err, 'Falha ao excluir'),
         duration: 4000
       });
     }

@@ -527,10 +527,10 @@ pub async fn api_process_transcript<R: Runtime>(
         SummaryService::register_cancellation_token(&m_id, started_at);
     let meeting_id_clone = m_id.clone();
     tauri::async_runtime::spawn(async move {
-        SummaryService::process_transcript_background(
+        let work = SummaryService::process_transcript_background(
             app,
             pool,
-            meeting_id_clone,
+            meeting_id_clone.clone(),
             started_at,
             cancellation_token,
             text,
@@ -539,8 +539,8 @@ pub async fn api_process_transcript<R: Runtime>(
             final_prompt,
             final_template_id,
             summary_language,
-        )
-        .await;
+        );
+        crate::meetily_plus::for_meeting(&meeting_id_clone, work).await;
     });
 
     log_info!("🚀 Background task spawned for meeting_id: {}", &m_id);
