@@ -254,9 +254,12 @@ async fn complete_with_builtin<R: Runtime>(
     cancel: Option<&CancellationToken>,
 ) -> Result<String, BuiltinError> {
     let app_data = app.path().app_data_dir().map_err(|error| BuiltinError::Failed(error.to_string()))?;
-    let temperature = crate::summary::summary_engine::models::faithful_temperature(model);
+    let options = crate::summary::summary_engine::GenerateOptions {
+        temperature: crate::summary::summary_engine::models::faithful_temperature(model),
+        ..Default::default()
+    };
     let request = crate::summary::summary_engine::generate_with_builtin(
-        &app_data, model, system_prompt, user_prompt, temperature, cancel,
+        &app_data, model, system_prompt, user_prompt, options, cancel,
     );
     match tokio::time::timeout(timeout, request).await {
         Ok(Ok(text)) if !text.trim().is_empty() => Ok(text),
@@ -305,7 +308,11 @@ pub(crate) async fn complete_text<R: Runtime>(
             .map(|settings| settings.model)
             .unwrap_or_default()
     };
-    let target = crate::live_assist::resolve_target(&hint, &model)?;
+    let target = if builtin_model(&provider, &hint.model).is_some() {
+        crate::live_assist::ollama_target(&hint, &model)
+    } else {
+        crate::live_assist::resolve_target(&hint, &model)?
+    };
     let client = reqwest::Client::new();
     let app_data = app.path().app_data_dir().ok();
     let request = crate::summary::llm_client::generate_summary(

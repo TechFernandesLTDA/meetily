@@ -405,7 +405,7 @@ async fn generate_summary_once(
             model_name,
             system_prompt,
             user_prompt,
-            temperature,
+            crate::summary::summary_engine::GenerateOptions { temperature, ..Default::default() },
             cancellation_token,
         )
         .await

@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
@@ -12,7 +12,12 @@ use llama_cpp_2::context::params::LlamaContextParams;
 use llama_cpp_2::llama_backend::LlamaBackend;
 use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::params::LlamaModelParams;
+use llama_cpp_2::context::LlamaContext;
 use llama_cpp_2::model::{AddBos, LlamaModel};
+use llama_cpp_2::sampling::LlamaSampler;
+use llama_cpp_2::token::data::LlamaTokenData;
+use llama_cpp_2::token::data_array::LlamaTokenDataArray;
+use llama_cpp_2::token::LlamaToken;
 use serde::{Deserialize, Serialize};
 
 // ============================================================================
@@ -36,6 +41,16 @@ enum Request {
         repeat_penalty: Option<f32>,
         penalty_last_n: Option<i32>,
         stop_tokens: Option<Vec<String>>,
+        /// Echoed in the response, so an answer nobody waits for is never taken for another one.
+        #[serde(default)]
+        id: u64,
+        /// The answer is held to this JSON Schema, token by token. Text, not a value, because
+        /// the order of the keys is the order they are written in.
+        json_schema: Option<String>,
+    },
+    /// Stops the request with this id. Read while a generation is running.
+    Cancel {
+        id: u64,
     },
     Ping,
     Shutdown,
@@ -44,7 +59,7 @@ enum Request {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Response {
-    Response { text: String, error: Option<String> },
+    Response { id: u64, text: String, error: Option<String> },
     Pong,
     Goodbye,
     Error { message: String },
@@ -294,6 +309,40 @@ fn context_tokens(prompt_tokens: usize, max_tokens: i32, limit: u32) -> Result<u
     Ok(steps.saturating_mul(CONTEXT_STEP).min(limit))
 }
 
+/// Last request the app gave up on. Ids only grow, so everything up to it is stale.
+static CANCELLED: AtomicU64 = AtomicU64::new(0);
+
+/// Requests without an id (0) cannot be cancelled one by one, only by closing stdin.
+fn is_cancelled(id: u64) -> bool {
+    let cancelled = CANCELLED.load(Ordering::SeqCst);
+    cancelled == u64::MAX || (id != 0 && id <= cancelled)
+}
+
+/// Reads stdin on its own thread: a `cancel` has to be seen in the middle of a generation.
+fn read_requests(input: impl BufRead, requests: &mpsc::Sender<String>) {
+    for line in input.lines() {
+        let line = match line {
+            Ok(line) => line,
+            Err(e) => {
+                eprintln!("❌ Error reading stdin: {}", e);
+                break;
+            }
+        };
+        if line.trim().is_empty() {
+            continue;
+        }
+        if let Ok(Request::Cancel { id }) = serde_json::from_str::<Request>(&line) {
+            CANCELLED.fetch_max(id, Ordering::SeqCst);
+            continue;
+        }
+        if requests.send(line).is_err() {
+            break;
+        }
+    }
+    // The app is gone: whatever is being written has no reader.
+    CANCELLED.store(u64::MAX, Ordering::SeqCst);
+}
+
 // ============================================================================
 // Model State Management
 // ============================================================================
@@ -371,6 +420,8 @@ impl ModelState {
         max_tokens: i32,
         sampling: SamplingConfig,
         stop_tokens: Vec<String>,
+        id: u64,
+        json_schema: Option<String>,
     ) -> Result<String> {
         let start_time = Instant::now();
         let model = self.model.as_ref().context("Model not loaded")?;
@@ -404,6 +455,9 @@ impl ModelState {
         let mut batch = LlamaBatch::new(batch_size, 1);
         let n_prompt_tokens = tokens_list.len() as i32;
         for (part, tokens) in tokens_list.chunks(batch_size).enumerate() {
+            if is_cancelled(id) {
+                anyhow::bail!("cancelled");
+            }
             batch.clear();
             for (offset, token) in tokens.iter().enumerate() {
                 let position = (part * batch_size + offset) as i32;
@@ -420,8 +474,6 @@ impl ModelState {
         let mut output = String::new();
 
         eprintln!("🔄 Starting generation (max_tokens: {})", max_tokens);
-
-        use llama_cpp_2::sampling::LlamaSampler;
 
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -463,8 +515,18 @@ impl ModelState {
             ])
         };
         let mut sampler = pin!(sampler);
+        let mut grammar = match json_schema {
+            Some(schema) => {
+                let rules = llama_cpp_2::json_schema_to_grammar(&schema).context("Invalid JSON schema")?;
+                Some(LlamaSampler::grammar(model, &rules, "root").context("Invalid grammar")?)
+            }
+            None => None,
+        };
 
         loop {
+            if is_cancelled(id) {
+                anyhow::bail!("cancelled");
+            }
             // Check if we've generated enough tokens
             if (n_cur - n_prompt_tokens) >= max_tokens {
                 eprintln!("✓ Reached max_tokens limit");
@@ -478,7 +540,15 @@ impl ModelState {
 
             // `sample` already accepts the token. Accepting it again counted it twice in the
             // penalties, and halved the tokens they look back at.
-            let token = sampler.as_mut().sample(&ctx, batch.n_tokens() - 1);
+            let token = match grammar.as_mut() {
+                None => sampler.as_mut().sample(&ctx, batch.n_tokens() - 1),
+                Some(grammar) => {
+                    let token = sample_in_format(&ctx, batch.n_tokens() - 1, sampler.as_mut().get_mut(), grammar)?;
+                    grammar.accept(token);
+                    sampler.accept(token);
+                    token
+                }
+            };
 
             if model.is_eog_token(token) {
                 eprintln!(
@@ -557,6 +627,30 @@ impl ModelState {
     }
 }
 
+/// Checking the format against the whole vocabulary on every token made an answer ten times
+/// slower. The model almost always follows it, so only the chosen token is checked, and the
+/// full check runs when that one is refused.
+fn sample_in_format(
+    ctx: &LlamaContext,
+    index: i32,
+    sampler: &mut LlamaSampler,
+    grammar: &LlamaSampler,
+) -> Result<LlamaToken> {
+    let mut candidates = ctx.token_data_array_ith(index);
+    candidates.apply_sampler(sampler);
+    if let Some(token) = candidates.selected_token() {
+        let mut only = LlamaTokenDataArray::new(vec![LlamaTokenData::new(token, 1.0, 0.0)], false);
+        only.apply_sampler(grammar);
+        if only.data[0].logit().is_finite() {
+            return Ok(token);
+        }
+    }
+    let mut candidates = ctx.token_data_array_ith(index);
+    candidates.apply_sampler(grammar);
+    candidates.apply_sampler(sampler);
+    candidates.selected_token().context("No token fits the format")
+}
+
 // ============================================================================
 // Main Loop with Keep-Alive Protocol
 // ============================================================================
@@ -582,9 +676,8 @@ fn main() -> Result<()> {
 
     let mut state = ModelState::new()?;
 
-    let stdin = io::stdin();
-    let mut stdin_lock = stdin.lock();
-    let mut buffer = String::new();
+    let (requests, incoming) = mpsc::channel::<String>();
+    std::thread::spawn(move || read_requests(io::stdin().lock(), &requests));
 
     loop {
         // Check idle timeout
@@ -594,22 +687,14 @@ fn main() -> Result<()> {
             break;
         }
 
-        // Read line from stdin
-        buffer.clear();
-        match stdin_lock.read_line(&mut buffer) {
-            Ok(0) => {
-                // EOF reached
+        match incoming.recv() {
+            Err(_) => {
                 eprintln!("📪 EOF received, shutting down");
                 break;
             }
-            Ok(_) => {
-                let line = buffer.trim();
-                if line.is_empty() {
-                    continue;
-                }
-
+            Ok(line) => {
                 // Parse request
-                match serde_json::from_str::<Request>(line) {
+                match serde_json::from_str::<Request>(&line) {
                     Ok(Request::Generate {
                         prompt,
                         max_tokens,
@@ -623,6 +708,8 @@ fn main() -> Result<()> {
                         repeat_penalty,
                         penalty_last_n,
                         stop_tokens,
+                        id,
+                        json_schema,
                     }) => {
                         let max_tokens = max_tokens.unwrap_or(512);
                         let context_size = context_size.unwrap_or(2048);
@@ -643,6 +730,7 @@ fn main() -> Result<()> {
                             let path = PathBuf::from(path_str);
                             if let Err(e) = state.load_model_if_needed(path, context_size) {
                                 send_response(&Response::Response {
+                                    id,
                                     text: String::new(),
                                     error: Some(format!("Failed to load model: {}", e)),
                                 })?;
@@ -656,18 +744,23 @@ fn main() -> Result<()> {
                             max_tokens,
                             sampling,
                             stop_tokens,
+                            id,
+                            json_schema,
                         ) {
                             Ok(text) => {
-                                send_response(&Response::Response { text, error: None })?;
+                                send_response(&Response::Response { id, text, error: None })?;
                             }
                             Err(e) => {
                                 send_response(&Response::Response {
+                                    id,
                                     text: String::new(),
                                     error: Some(format!("Generation failed: {}", e)),
                                 })?;
                             }
                         }
                     }
+                    // Handled by the reader thread.
+                    Ok(Request::Cancel { .. }) => {}
                     Ok(Request::Ping) => {
                         state.update_activity();
                         send_response(&Response::Pong)?;
@@ -685,10 +778,6 @@ fn main() -> Result<()> {
                     }
                 }
             }
-            Err(e) => {
-                eprintln!("❌ Error reading stdin: {}", e);
-                break;
-            }
         }
     }
 
@@ -699,6 +788,27 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cancel_is_seen_out_of_line_and_only_reaches_older_requests() {
+        let (requests, incoming) = mpsc::channel();
+        let input = "{\"type\":\"ping\"}\n\n{\"type\":\"cancel\",\"id\":7}\n{\"type\":\"generate\",\"prompt\":\"a\",\"id\":8}\n";
+        // Without the end of the input, which cancels everything.
+        for line in input.lines() {
+            if let Ok(Request::Cancel { id }) = serde_json::from_str::<Request>(line) {
+                CANCELLED.fetch_max(id, Ordering::SeqCst);
+            }
+        }
+        assert!(is_cancelled(7) && is_cancelled(3));
+        assert!(!is_cancelled(8) && !is_cancelled(0));
+        read_requests(input.as_bytes(), &requests);
+        drop(requests);
+        let queued: Vec<String> = incoming.iter().collect();
+        assert_eq!(queued.len(), 2);
+        assert!(queued[1].contains("\"id\":8"));
+        // The app closed stdin: nobody reads what is being written.
+        assert!(is_cancelled(8) && is_cancelled(0));
+    }
 
     #[test]
     fn the_context_fits_the_request_and_never_passes_the_limit() {

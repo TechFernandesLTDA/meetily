@@ -1,11 +1,86 @@
-use super::window::TranscriptWindow;
+use once_cell::sync::Lazy;
+use regex::Regex;
+
+use super::context::mentions;
+use super::window::{TranscriptPiece, TranscriptWindow};
+use crate::organize::fold;
 
 /// Ceiling of the system prompt, checked by a test.
 #[cfg(test)]
 pub const SYSTEM_PROMPT_MAX_CHARS: usize = 1600;
 
-/// Last line of the user prompt.
+/// Last line of the user prompt when there is no talk yet.
 const CLOSING_LINE: &str = "Responda agora sobre as últimas falas do trecho recente.";
+
+/// Questions about the call itself. Nobody needs a suggested answer to "vocês me ouvem?".
+static SMALL_TALK: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"ouvindo|me ouve|repet|tudo (bem|certo|bom)|\b(ok|certo|ne|viu)\?$").expect("small talk regex"));
+
+/// The instruction gives the model this sentence as its way of saying it does not know.
+static PLACEHOLDER: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r"^(para [^:]{1,40}: ?)?vou confirmar[^.]{0,30} e te retorno\.?$").expect("placeholder regex"));
+
+/// An answer that only says "I will check" helps nobody: it is not shown.
+pub fn is_placeholder_answer(text: &str) -> bool {
+    PLACEHOLDER.is_match(fold(text).trim())
+}
+
+fn is_owner(source: &str) -> bool {
+    matches!(source, "Você" | "mic")
+}
+
+/// The question another person just asked and the owner has not answered: who and what.
+fn pending_question<'a>(pieces: &[&'a TranscriptPiece]) -> Option<(&'a str, &'a str)> {
+    pieces.iter().rev().take(3).take_while(|piece| !is_owner(&piece.source)).find_map(|piece| {
+        let text = piece.text.trim();
+        let end = text.rfind('?')?;
+        let start = text[..end].rfind(['.', '!', '?', '…']).map_or(0, |at| at + text[at..].chars().next().map_or(1, char::len_utf8));
+        let question = text[start..=end].trim();
+        (!SMALL_TALK.is_match(&fold(question))).then_some((piece.source.as_str(), question))
+    })
+}
+
+/// Glossary terms of the automatic context that this line mentions.
+fn cited_terms<'a>(auto_context: &'a str, line: &str) -> Vec<&'a str> {
+    let line = fold(line);
+    auto_context
+        .lines()
+        .skip_while(|row| *row != "Glossário:")
+        .skip(1)
+        .map_while(|row| row.strip_prefix("- "))
+        .filter_map(|row| row.split_once(':').map(|(term, _)| term.trim()))
+        .filter(|term| mentions(&line, &fold(term)))
+        .collect()
+}
+
+/// Says what to do now. A small model did not notice by itself that someone had asked the owner
+/// something: it suggested an answer in 0 of 6 questions, and in all of them when told.
+fn closing_line(window: &TranscriptWindow, auto_context: &str) -> String {
+    let pieces: Vec<&TranscriptPiece> = window.recent().collect();
+    let Some(last) = pieces.last() else {
+        return CLOSING_LINE.to_string();
+    };
+    if let Some((who, question)) = pending_question(&pieces) {
+        let named = !matches!(who, "system" | "Participantes" | "Participante");
+        let (asker, start) = if named { (who, format!("Para {who}: ")) } else { ("Outra pessoa", String::new()) };
+        let how = if named { format!(", começando por \"Para {who}:\"") } else { String::new() };
+        return format!(
+            "{asker} acabou de perguntar: \"{question}\" Escreva em respostas uma só frase, a que o dono pode dizer agora{how}. \
+Use o perfil do dono e as reuniões anteriores; se não estiver lá, escreva \"{start}vou confirmar e te retorno.\" Deixe perguntas vazia."
+        );
+    }
+    let said = last.text.trim();
+    let terms = cited_terms(auto_context, said);
+    let glossary = if terms.is_empty() {
+        String::new()
+    } else {
+        format!("A fala cita {}: explique em contexto, pelo glossário. ", terms.join(" e "))
+    };
+    format!(
+        "A última fala foi: \"{said}\" Ninguém fez pergunta ao dono: respostas fica vazio. {glossary}Se a fala volta a um assunto de reunião anterior, \
+diga em contexto o que ficou combinado. Se for só cumprimento, elogio ou conversa solta, deixe as três listas vazias."
+    )
+}
 
 pub fn system_prompt() -> &'static str {
     "Você é um assistente de reunião ao vivo e ajuda o dono da reunião. Responda APENAS com um objeto JSON, sem markdown e sem texto fora do JSON. O objeto tem exatamente estas chaves e nenhuma outra: {\"perguntas\":[],\"respostas\":[],\"contexto\":[]}. Cada lista tem no máximo 2 strings e cada string tem no máximo 25 palavras. \
@@ -59,7 +134,7 @@ pub fn user_prompt(
         recent = if recent.trim().is_empty() { "(vazio)" } else { recent.trim() },
         sources = if sources.trim().is_empty() { "(nenhuma)" } else { sources.trim() },
         shown = shown,
-        closing = CLOSING_LINE,
+        closing = closing_line(window, auto_context),
     )
 }
 
@@ -121,7 +196,58 @@ mod tests {
         assert!(position("[system] O SLA é de 99,9%.") < position("Dados desta reunião"));
         assert!(position("[reunião de 12/11] Pendência") < position("Fontes da internet"));
         assert!(position("[Wikipédia]") < position("Sugestões já mostradas"));
-        assert!(prompt.trim_end().ends_with(CLOSING_LINE));
+        assert!(position("Sugestões já mostradas") < position("A última fala foi: \"O SLA é de 99,9%.\""));
+    }
+
+    fn closing_of(lines: &[(&str, &str)], auto: &str) -> String {
+        let mut window = TranscriptWindow::default();
+        for (index, (source, text)) in lines.iter().enumerate() {
+            window.push(TranscriptPiece { at: index as f64, source: source.to_string(), text: text.to_string() });
+        }
+        closing_line(&window, auto)
+    }
+
+    #[test]
+    fn a_question_to_the_owner_asks_for_an_answer_to_who_asked() {
+        let closing = closing_of(&[("Você", "Bom dia."), ("Ana", "Tudo certo. Vocês fazem backup de banco? É urgente.")], "");
+        assert!(closing.starts_with("Ana acabou de perguntar: \"Vocês fazem backup de banco?\""), "{closing}");
+        assert!(closing.contains("Para Ana:"));
+        // The answer still comes when someone else adds a remark after the question.
+        assert!(closing_of(&[("Ana", "Qual é o prazo?"), ("Bruno", "Boa pergunta.")], "").starts_with("Ana acabou"));
+        // Without a name there is nobody to address.
+        let unnamed = closing_of(&[("system", "Qual é o prazo?")], "");
+        assert!(unnamed.starts_with("Outra pessoa acabou") && !unnamed.contains("Para "), "{unnamed}");
+    }
+
+    #[test]
+    fn only_the_bare_i_will_check_answer_is_hidden() {
+        for text in ["Para Ana: vou confirmar e te retorno.", "Vou confirmar com o time e te retorno"] {
+            assert!(is_placeholder_answer(text), "{text}");
+        }
+        for text in ["Para Ana: não alugamos gerador, mas vou confirmar e te retorno.", "Para Ana: sim, fazemos backup."] {
+            assert!(!is_placeholder_answer(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn small_talk_own_questions_and_answered_ones_ask_for_no_answer() {
+        for lines in [
+            &[("Ana", "Vocês estão me ouvindo bem?")][..],
+            &[("Ana", "Bom dia, tudo certo?")],
+            &[("Você", "Qual é o prazo?")],
+            &[("Ana", "Qual é o prazo?"), ("Você", "Sexta-feira.")],
+            &[("Ana", "O contrato saiu.")],
+        ] {
+            assert!(closing_of(lines, "").contains("respostas fica vazio"), "{lines:?}");
+        }
+    }
+
+    #[test]
+    fn a_glossary_term_just_said_is_pointed_out() {
+        let auto = "Perfil do dono:\nEmpresa: X\n\nGlossário:\n- SLA: prazo de atendimento\n- RTO: tempo de volta\n\nReuniões anteriores:\n- SLA: outro";
+        let closing = closing_of(&[("Ana", "O nosso SLA estourou de novo.")], auto);
+        assert!(closing.contains("A fala cita SLA: explique"), "{closing}");
+        assert!(!closing.contains("RTO"));
     }
 
     #[test]

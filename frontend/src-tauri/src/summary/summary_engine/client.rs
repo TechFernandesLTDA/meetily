@@ -38,7 +38,19 @@ enum Request {
         repeat_penalty: Option<f32>,
         penalty_last_n: Option<i32>,
         stop_tokens: Option<Vec<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        json_schema: Option<String>,
     },
+}
+
+/// What a caller may change in a request to the built-in AI.
+#[derive(Debug, Clone, Default)]
+pub struct GenerateOptions {
+    /// Replaces the temperature of the model's preset.
+    pub temperature: Option<f32>,
+    /// The answer is held to this JSON Schema: it is always valid and complete JSON.
+    pub json_schema: Option<String>,
+    pub max_tokens: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,7 +139,7 @@ fn get_cached_model_path(app_data_dir: &PathBuf, model_name: &str) -> Result<Pat
 /// * `model_name` - Model name (e.g., "gemma3:1b")
 /// * `system_prompt` - System instructions for the model
 /// * `user_prompt` - User message/task
-/// * `temperature` - Replaces the temperature of the model's preset when given
+/// * `options` - Temperature, format and length of the answer
 /// * `cancellation_token` - Optional token for cancellation
 ///
 /// # Returns
@@ -137,7 +149,7 @@ pub async fn generate_with_builtin(
     model_name: &str,
     system_prompt: &str,
     user_prompt: &str,
-    temperature: Option<f32>,
+    options: GenerateOptions,
     cancellation_token: Option<&CancellationToken>,
 ) -> Result<String> {
     // Check cancellation at start
@@ -183,13 +195,13 @@ pub async fn generate_with_builtin(
 
     // Prepare generation request with model-specific sampling parameters
     let mut sampling = model_def.sampling.clone();
-    if let Some(temperature) = temperature {
+    if let Some(temperature) = options.temperature {
         sampling.temperature = temperature;
     }
     let sampling = sampling.sanitize_for_llama_helper();
     let request = Request::Generate {
         prompt: formatted_prompt,
-        max_tokens: Some(models::DEFAULT_MAX_TOKENS),
+        max_tokens: Some(options.max_tokens.unwrap_or(models::DEFAULT_MAX_TOKENS)),
         context_size: Some(model_def.context_size),
         model_path: Some(model_path.to_string_lossy().to_string()),
         temperature: Some(sampling.temperature),
@@ -200,9 +212,10 @@ pub async fn generate_with_builtin(
         repeat_penalty: Some(sampling.repeat_penalty),
         penalty_last_n: Some(sampling.penalty_last_n),
         stop_tokens: Some(sampling.stop_tokens),
+        json_schema: options.json_schema,
     };
 
-    let request_json = serde_json::to_string(&request)?;
+    let request = serde_json::to_value(&request)?;
 
     // Send request with timeout
     let timeout = Duration::from_secs(models::GENERATION_TIMEOUT_SECS);
@@ -212,20 +225,17 @@ pub async fn generate_with_builtin(
     // Race between send_request and cancellation token
     let response_json = if let Some(token) = cancellation_token {
         tokio::select! {
-            result = manager.send_request(request_json, timeout) => {
+            result = manager.send_request(request, timeout) => {
                 result?
             }
             _ = token.cancelled() => {
-                log::warn!("Generation cancelled by user, shutting down sidecar");
-                // Shutdown sidecar to stop generation immediately
-                if let Err(e) = manager.shutdown().await {
-                    log::error!("Failed to shutdown sidecar during cancellation: {}", e);
-                }
+                // Dropping the request tells the sidecar to stop; the model stays loaded.
+                log::info!("Generation cancelled");
                 return Err(anyhow!("Generation cancelled by user"));
             }
         }
     } else {
-        manager.send_request(request_json, timeout).await?
+        manager.send_request(request, timeout).await?
     };
 
     // Check cancellation before parsing response
@@ -324,6 +334,7 @@ mod tests {
             repeat_penalty: Some(1.05),
             penalty_last_n: Some(256),
             stop_tokens: Some(vec!["<end_of_turn>".to_string()]),
+            json_schema: None,
         };
 
         let json = serde_json::to_string(&request).unwrap();
@@ -362,5 +373,36 @@ mod tests {
             }
             _ => panic!("Wrong response type"),
         }
+    }
+
+    /// Needs the model already downloaded:
+    /// MEETILY_APP_DATA=<app data folder> cargo test real_engine -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_engine_never_hands_an_abandoned_answer_to_the_next_request() {
+        let data = PathBuf::from(std::env::var("MEETILY_APP_DATA").expect("MEETILY_APP_DATA"));
+        let ask = |question: &'static str, options: GenerateOptions| {
+            let data = data.clone();
+            async move { generate_with_builtin(&data, "qwen3.5:4b", "Responda em português.", question, options, None).await }
+        };
+        ask("Diga oi.", GenerateOptions::default()).await.unwrap();
+        for _ in 0..2 {
+            let given_up = tokio::time::timeout(
+                std::time::Duration::from_millis(1500),
+                ask("Escreva uma história muito longa sobre um navio.", GenerateOptions::default()),
+            )
+            .await;
+            assert!(given_up.is_err());
+            let started = std::time::Instant::now();
+            let answer = ask("Qual é a capital da França? Só o nome.", GenerateOptions { temperature: Some(0.1), ..Default::default() }).await.unwrap();
+            println!("{answer:?} in {:?}", started.elapsed());
+            assert!(answer.contains("Paris") && answer.len() < 40, "{answer}");
+            // The model stayed loaded: no new start of the engine.
+            assert!(started.elapsed().as_secs() < 5);
+        }
+        let schema = r#"{"type":"object","properties":{"cidade":{"type":"string"},"ano":{"type":"integer"}},"required":["cidade","ano"]}"#;
+        let answer = ask("Em que cidade e ano nasceu Machado de Assis?", GenerateOptions { json_schema: Some(schema.to_string()), ..Default::default() }).await.unwrap();
+        println!("{answer}");
+        assert!(serde_json::from_str::<serde_json::Value>(&answer).unwrap()["cidade"].is_string());
     }
 }

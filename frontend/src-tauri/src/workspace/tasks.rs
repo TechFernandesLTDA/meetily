@@ -1062,8 +1062,11 @@ mod tests {
         let meeting = "Você: bom dia, tudo certo?\nAna: tudo. Quem pode enviar a proposta revisada?\nVocê: eu mando até terça.\nAna: ótimo. O Bruno ficou de fechar o contrato de suporte.\nBruno: isso, até dia 12 eu fecho.\nAna: e o preço fica como está até junho, decidido.";
         let prompt = build_prompt(meeting, None, base, &["Ana".to_string(), "Bruno".to_string()]);
         let model = "qwen3.5:4b";
-        let temperature = crate::summary::summary_engine::models::faithful_temperature(model);
-        let raw = crate::summary::summary_engine::generate_with_builtin(&data, model, SYSTEM_PROMPT, &prompt, temperature, None).await.unwrap();
+        let options = crate::summary::summary_engine::GenerateOptions {
+            temperature: crate::summary::summary_engine::models::faithful_temperature(model),
+            ..Default::default()
+        };
+        let raw = crate::summary::summary_engine::generate_with_builtin(&data, model, SYSTEM_PROMPT, &prompt, options, None).await.unwrap();
         let tasks = parse_tasks(&raw, &my_names(&WorkspaceSettings::default()), base).unwrap();
         for task in &tasks {
             println!("{:?} {:?} {:?} {}", task.text, task.owner, task.due_date, task.direction);

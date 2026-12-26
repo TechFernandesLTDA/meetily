@@ -7,7 +7,7 @@ Regra de contagem:
 - uma tentativa de parâmetro na GPU não é melhoria: conta só o valor que ganhou no conjunto de confirmação;
 - repetições do mesmo conserto aparecem com o tipo e o número de lugares, para o total não enganar.
 
-## Complexas (8 de 10)
+## Complexas (9 de 10)
 
 | # | O que muda | Prova |
 | --- | --- | --- |
@@ -19,12 +19,13 @@ Regra de contagem:
 | C6 | **Tarefas com o prazo certo e reunião longa lida inteira.** O modelo diz o prazo como foi falado e o app faz a conta, a partir do dia da reunião (antes, do dia em que o piloto rodava). O conversor passou a entender "dia 12", "5 de janeiro" e "daqui a duas semanas". Reunião longa é lida em partes; antes, só o começo e o fim. A mesma tarefa em duas partes vira uma, com o último prazo. Vale no piloto automático e na lista de tarefas. | `scripts/qualidade/autopiloto_grade.py`, Qwen 3.5 4B, na confirmação. Curtas (8 reuniões): data certa de 9 para 32 em 32 tarefas. Longas, de cerca de uma hora (5): tarefas achadas de 12 para 17 em 20, com data certa de 3 para 17, decisões de 5 para 10 em 10; 24,9 → 39,3 s por reunião. Medido no pedido do piloto. A lista de tarefas usa as mesmas regras e foi conferida com o modelo real em uma reunião inventada (`real_builtin_model_lists_tasks_with_the_right_dates`). Com provedor pago, a reunião longa passa a gastar mais, porque o meio também é enviado. |
 | C7 | **IA embutida nas tarefas, na classificação e no "Perguntar às reuniões".** Quem usava a IA do próprio app, que é o padrão, e não tinha Ollama ficava sem IA nas três; a tela de perguntas dizia usar a IA embutida e falhava. Agora ela responde, e o Ollama fica de reserva. | `the_built_in_model_of_the_summary_also_answers_tasks_and_questions` e o mesmo teste com o modelo real. Classificação e perguntas não tiveram medição de qualidade própria. |
 | C8 | **Identidade Duas vozes.** Ícones de todos os tamanhos a partir de um desenho só, nome, cores e as duas vozes na Conversa e na Transcrição, no claro e no escuro. | `speaker-colors.test.ts` e `logo-doodle.test.tsx`; interface compilada com reunião de exemplo; tela inicial vista no app aberto no Mac. Ícone na barra de tarefas do Windows e no Linux não foi visto. |
+| C9 | **Ajuda ao vivo que responde o que perguntam a você, com a IA do próprio app.** Antes ela só funcionava com o Ollama, e quase nunca sugeria resposta a uma pergunta. Agora o app diz ao modelo quem perguntou e o quê, aponta a sigla do glossário que acabou de ser dita e esconde o "vou confirmar e te retorno", que é o modelo dizendo que não sabe. "O que eu perdi?" e "Sugerir resposta" também usam a IA do app. | `scripts/qualidade/aovivo_grade.py`, 48 trechos inventados novos (8 de cada tipo: pergunta que o perfil responde, pergunta que ele não responde, sigla, pendência antiga, papo social, conversa solta). `llama3.2` do Ollama: de 16 para 24 certos. IA do app (Qwen 3.5 4B): 43, com 2,4 s por sugestão (M5 Pro). **Limite conhecido:** em papo social ("como foi o fim de semana?") ela ainda inventa resposta em metade dos casos. Provedores na nuvem recebem a mesma instrução e não foram medidos. Falta testar numa gravação real e em computador mais fraco, onde o limite de 20 s pode estourar. |
 
 ### Em confirmação
 
 - **Modelo de resumo Tech Fernandes.** Dados e treino em `scripts/treino`: a ficha de fatos vem antes da conversa, então o gabarito é verificável; a prova usa assuntos, nomes e clientes que o treino não vê. Falta GPU livre.
 
-## Modelos (12 de 200)
+## Modelos (14 de 200)
 
 | # | Mudança | Antes | Depois | Prova |
 | --- | --- | --- | --- | --- |
@@ -40,6 +41,8 @@ Regra de contagem:
 | M11 | Resumo que passava do fim do contexto | o texto inteiro se perdia ("failed to eval") | volta o que foi escrito; uma transcrição maior que o limite dá um erro claro | medido com contexto de 512 e `the_context_fits_the_request_and_never_passes_the_limit` |
 | M12 | Penalidade de repetição da IA local | cada token contava duas vezes | conta uma; alcance ajustado para manter o texto como era | documentação e código do llama.cpp |
 | M9 | Texto inventado pelo Whisper sem ninguém falando | o filtro só conhecia frases em inglês; em 100 áudios sem fala, 99 tinham texto ("E aí", "Legenda por Sônia Ruberti") | créditos de legenda em português e trechos de 3 s ou mais com menos de meia palavra por segundo são descartados | sobra texto em 12 de 100; das 220 falas medidas, 2 seriam apagadas, e as duas já estavam erradas |
+| M13 | Formato das respostas da IA do app na ajuda ao vivo | JSON aberto em 1 a 2 de cada 30 a 40 respostas (colchete esquecido), e a sugestão se perdia | o motor só aceita palavras que cabem no formato | 0 inválido em 176 respostas de 4 rodadas. Conferir a palavra escolhida, e não o vocabulário inteiro, evitou que uma resposta fosse de 2 para até 21 s |
+| M14 | Resposta abandonada | quando um pedido passava do tempo, o motor seguia escrevendo e o pedido seguinte lia a resposta dele: tarefas de uma reunião podiam cair em outra | cada resposta leva o número do pedido, o motor para na hora e o modelo continua carregado | `real_engine_never_hands_an_abandoned_answer_to_the_next_request`, com o modelo real: resposta certa em 0,4 a 0,6 s depois do abandono |
 
 Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. Eles seguem o ajuste do modelo medido mais próximo.
 
@@ -67,6 +70,8 @@ Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. El
 ## Hipóteses que a medição derrubou
 
 - **"O que vale para o turbo vale para os outros."** Errado duas vezes: a busca em feixe com 1 candidato piorou o *small*, e a de 5 não ajuda o *medium*. Agora o ajuste é por modelo, e o resumo direto só vale no modelo medido.
+- **"A penalidade de repetição quebra o JSON."** Sem ela, o colchete continuou faltando (2 em 40, contra 1 em 40 com ela). O que resolveu foi o formato garantido.
+- **"Reescrever o pedido inteiro da ajuda ao vivo."** Ficou pior: calou quase tudo. Mudar só a última linha resolveu.
 - **"Dar um calendário ao modelo resolve as datas."** Acertou 12 de 16; a conta no app acertou as 16.
 - **"O feixe não ajuda."** Foi o que 120 áudios limpos indicaram (4,37% contra 4,05%). Em áudio difícil o resultado se inverteu e virou o item M7.
 - **3 candidatos no Whisper.** Foi o melhor na escolha (21,1%), mas não se confirmou nos áudios novos (diferença de -1,1, IC95 de -3,5 a +1,3). Não entrou.

@@ -14,6 +14,8 @@ use uuid::Uuid;
 use crate::database::repositories::setting::SettingsRepository;
 use crate::state::AppState;
 use crate::summary::llm_client::generate_summary;
+use crate::summary::summary_engine::models::faithful_temperature;
+use crate::summary::summary_engine::{generate_with_builtin, GenerateOptions};
 use crate::summary::LLMProvider;
 
 use super::context::{
@@ -25,7 +27,7 @@ use super::debounce::{describe_trigger, frequency_gap, InFlightGate, RequestDeci
 use super::memory_guard::{self, MemoryState};
 use super::parse::parse_assist_json;
 use super::partial::{extract_partial_items, section_for_kind, PartialItem};
-use super::prompt::{system_prompt, user_prompt};
+use super::prompt::{is_placeholder_answer, system_prompt, user_prompt};
 use super::settings_store::{load_settings, switch_off, LiveAssistSettings};
 use super::contradiction::find_divergence;
 use super::recap::{
@@ -199,6 +201,8 @@ static LAST_USAGE: Mutex<Option<UsageSnapshot>> = Mutex::new(None);
 const SMART_SETTINGS_TTL: Duration = Duration::from_secs(2);
 /// Whole-call limit for "O que eu perdi?" and "Sugerir resposta": the owner asked and waits.
 const ON_DEMAND_TIMEOUT: Duration = Duration::from_secs(40);
+/// Three lists of at most two short sentences fit with room to spare.
+const LIVE_MAX_TOKENS: i32 = 512;
 
 /// Proactive alert, emitted as `live-assist-smart-alert`. The text is a
 /// sentence of the transcript; the panel shows it, nothing is stored.
@@ -903,7 +907,9 @@ async fn run_job<R: Runtime>(job: Job<R>) {
                 // Same release as at the end of a recording: frees the weights
                 // unless the summary needs the same model right after.
                 let live_model = job.state.lock().ok().map(|guard| guard.settings.model.clone());
-                if let Some(live_model) = live_model {
+                if target.provider == LLMProvider::BuiltInAI {
+                    let _ = crate::summary::summary_engine::shutdown_sidecar_gracefully().await;
+                } else if let Some(live_model) = live_model {
                     release_local_model(&job.pool, &live_model).await;
                 }
             }
@@ -923,7 +929,14 @@ async fn run_job<R: Runtime>(job: Job<R>) {
     let prompt = user_prompt(&language, &context, &rendered.text, &window, &shown, &sources);
     let streaming = target.provider == LLMProvider::Ollama;
     let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::SeqCst);
-    let result = if streaming {
+    let result = if target.provider == LLMProvider::BuiltInAI {
+        let options = GenerateOptions {
+            temperature: faithful_temperature(&target.model),
+            json_schema: Some(super::stream::assist_schema_text().to_string()),
+            max_tokens: Some(LIVE_MAX_TOKENS),
+        };
+        builtin_call(&job.app, target, system_prompt(), &prompt, options, LIVE_STREAM_TOTAL_TIMEOUT, &job.token).await
+    } else if streaming {
         stream_call(&job, &client, &prompt, request_id, &origins).await
     } else {
         plain_call(&job, &client, &prompt).await
@@ -986,7 +999,30 @@ async fn run_job<R: Runtime>(job: Job<R>) {
     emit_status(&job.app, enabled, true, false, note);
 }
 
-/// One POST, whole answer at the end. Used by every provider except Ollama.
+/// The AI of the app itself. The answer comes whole; giving up on it stops the model.
+async fn builtin_call<R: Runtime>(
+    app: &AppHandle<R>,
+    target: &LlmTarget,
+    system: &str,
+    user: &str,
+    options: GenerateOptions,
+    limit: Duration,
+    cancel: &CancellationToken,
+) -> Result<String, CallError> {
+    let app_data = app.path().app_data_dir().map_err(|_| CallError::Failed)?;
+    let request = generate_with_builtin(&app_data, &target.model, system, user, options, Some(cancel));
+    match tokio::time::timeout(limit, request).await {
+        Ok(Ok(text)) => Ok(text),
+        Ok(Err(_)) if cancel.is_cancelled() => Err(CallError::Cancelled),
+        Ok(Err(error)) => {
+            warn!("Live assist: the built-in AI did not answer ({} chars of error)", error.to_string().chars().count());
+            Err(CallError::Failed)
+        }
+        Err(_) => Err(CallError::Timeout),
+    }
+}
+
+/// One POST, whole answer at the end. Used by the cloud providers.
 async fn plain_call<R: Runtime>(job: &Job<R>, client: &Client, prompt: &str) -> Result<String, CallError> {
     let target = &job.target;
     let request = generate_summary(
@@ -1035,7 +1071,10 @@ async fn stream_call<R: Runtime>(
         let mut items = extract_partial_items(content);
         if let Ok(guard) = job.state.lock() {
             // Items the final filter would drop as repeats are not previewed.
-            items.retain(|item| !guard.shown.is_repeat(section_for_kind(item.kind), &item.text));
+            items.retain(|item| {
+                let section = section_for_kind(item.kind);
+                !guard.shown.is_repeat(section, &item.text) && !(section == "respostas" && is_placeholder_answer(&item.text))
+            });
         }
         for item in &mut items {
             // The tag appears once the model has written the item's `origem`.
@@ -1097,6 +1136,9 @@ fn publish<R: Runtime>(job: &Job<R>, parsed: super::parse::AssistLists, origins:
         ("contexto", parsed.contexto),
     ] {
         for (index, text) in texts.into_iter().enumerate() {
+            if section == "respostas" && is_placeholder_answer(&text) {
+                continue;
+            }
             let repeated = job
                 .state
                 .lock()
@@ -1171,12 +1213,23 @@ async fn resolve_live_target(pool: &SqlitePool, state: &Mutex<SessionState>) -> 
 }
 
 /// One model call the owner asked for. Plain text answer, long timeout.
-async fn on_demand_call(
+async fn on_demand_call<R: Runtime>(
+    app: &AppHandle<R>,
     target: &LlmTarget,
     system: &str,
     user: &str,
     cancel: &CancellationToken,
 ) -> Result<String, String> {
+    if target.provider == LLMProvider::BuiltInAI {
+        let options = GenerateOptions { temperature: faithful_temperature(&target.model), ..Default::default() };
+        return match builtin_call(app, target, system, user, options, ON_DEMAND_TIMEOUT, cancel).await {
+            Ok(text) if !text.trim().is_empty() => Ok(text),
+            Ok(_) => Err("O modelo não devolveu texto. Tente de novo.".to_string()),
+            Err(CallError::Cancelled) => Err("A gravação terminou antes da resposta.".to_string()),
+            Err(CallError::Timeout) => Err("O modelo demorou demais. Tente de novo.".to_string()),
+            Err(CallError::Failed) => Err("Não foi possível falar com o modelo agora.".to_string()),
+        };
+    }
     let client = Client::new();
     let request = generate_summary(
         &client,
@@ -1231,7 +1284,7 @@ pub(crate) async fn run_recap<R: Runtime>(app: &AppHandle<R>, minutes: u32) -> R
     }
     .ok_or_else(|| "Ainda não há fala nesse período.".to_string())?;
     debug!("Live assist recap; minutes={minutes}, lines={}, local={}", prompt.lines, !target.leaves_machine);
-    let answer = on_demand_call(&target, prompt.system, &prompt.user, &cancel).await?;
+    let answer = on_demand_call(app, &target, prompt.system, &prompt.user, &cancel).await?;
     let bullets = parse_bullets(&answer);
     record_usage(app, &state, prompt.input_chars, answer.chars().count());
     Ok(RecapResult {
@@ -1285,7 +1338,7 @@ async fn suggest_answer_inner<R: Runtime>(
         build_answer_prompt(&guard.history, &question, &guard.settings.language, &context)
     };
     debug!("Live assist suggested answer; local={}", !target.leaves_machine);
-    let answer = on_demand_call(&target, answer_system_prompt(), &prompt.user, &cancel).await?;
+    let answer = on_demand_call(app, &target, answer_system_prompt(), &prompt.user, &cancel).await?;
     let text = answer.trim().to_string();
     record_usage(app, state, prompt.input_chars, text.chars().count());
     if let Ok(mut guard) = state.lock() {

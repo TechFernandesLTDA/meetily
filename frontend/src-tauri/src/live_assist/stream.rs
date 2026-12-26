@@ -123,6 +123,12 @@ pub(crate) fn assist_schema() -> serde_json::Value {
     })
 }
 
+/// The same shape as text for the built-in AI, with the keys in the order the prompt gives
+/// them: a JSON value would sort them.
+pub(crate) fn assist_schema_text() -> &'static str {
+    r#"{"type":"object","properties":{"perguntas":{"type":"array","items":{"type":"string"},"maxItems":2},"respostas":{"type":"array","items":{"type":"string"},"maxItems":2},"contexto":{"type":"array","items":{"type":"string"},"maxItems":2}},"required":["perguntas","respostas","contexto"]}"#
+}
+
 fn ollama_host(endpoint: Option<&str>) -> &str {
     endpoint
         .map(str::trim)

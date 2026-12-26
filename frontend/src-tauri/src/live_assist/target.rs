@@ -95,9 +95,38 @@ pub fn resolve_target(hint: &SummaryHint, live_model: &str) -> Result<LlmTarget,
         });
     }
 
-    Ok(LlmTarget {
+    // The built-in AI is the default of the app. A model typed in the live help is an Ollama one.
+    if let Some(builtin) = builtin_model(hint).filter(|_| live.is_empty() || live == DEFAULT_MODEL) {
+        return Ok(LlmTarget {
+            provider: LLMProvider::BuiltInAI,
+            model: builtin.to_string(),
+            ..ollama_target(hint, live)
+        });
+    }
+    Ok(ollama_target(hint, live))
+}
+
+/// The built-in model chosen for summaries, when that is the provider.
+pub fn builtin_model(hint: &SummaryHint) -> Option<&str> {
+    let provider = hint.provider.trim().to_ascii_lowercase();
+    let model = hint.model.trim();
+    (matches!(provider.as_str(), "builtin-ai" | "local-llama" | "localllama") && !model.is_empty()).then_some(model)
+}
+
+/// Ollama on this computer, with the live model or the one of the summary.
+pub fn ollama_target(hint: &SummaryHint, live_model: &str) -> LlmTarget {
+    let live = live_model.trim();
+    let summary_model = hint.model.trim();
+    let model = if !live.is_empty() {
+        live
+    } else if summary_model.is_empty() || builtin_model(hint).is_some() {
+        DEFAULT_MODEL
+    } else {
+        summary_model
+    };
+    LlmTarget {
         provider: LLMProvider::Ollama,
-        model,
+        model: model.to_string(),
         api_key: String::new(),
         ollama_endpoint: hint.ollama_endpoint.clone(),
         custom_openai_endpoint: None,
@@ -105,7 +134,7 @@ pub fn resolve_target(hint: &SummaryHint, live_model: &str) -> Result<LlmTarget,
         temperature: None,
         top_p: None,
         leaves_machine: false,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -118,6 +147,19 @@ mod tests {
         assert_eq!(target.provider, LLMProvider::Ollama);
         assert_eq!(target.model, DEFAULT_MODEL);
         assert!(!target.leaves_machine);
+    }
+
+    #[test]
+    fn the_built_in_ai_of_the_summary_also_helps_live() {
+        let hint = SummaryHint { provider: "builtin-ai".to_string(), model: "qwen3.5:4b".to_string(), ..SummaryHint::default() };
+        for live in ["", DEFAULT_MODEL] {
+            let target = resolve_target(&hint, live).unwrap();
+            assert_eq!((target.provider, target.model.as_str(), target.leaves_machine), (LLMProvider::BuiltInAI, "qwen3.5:4b", false));
+        }
+        // A model chosen by hand for the live help is respected.
+        assert_eq!(resolve_target(&hint, "qwen2.5:3b").unwrap().provider, LLMProvider::Ollama);
+        // The reserve never asks Ollama for a model that only the app has.
+        assert_eq!(ollama_target(&hint, "").model, DEFAULT_MODEL);
     }
 
     #[test]

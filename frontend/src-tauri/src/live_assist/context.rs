@@ -400,7 +400,7 @@ fn overlap(left: &HashSet<String>, right: &HashSet<String>) -> usize {
     left.intersection(right).count()
 }
 
-fn mentions(folded_text: &str, term: &str) -> bool {
+pub(super) fn mentions(folded_text: &str, term: &str) -> bool {
     let needle = fold(term);
     let mut from = 0;
     while let Some(found) = folded_text[from..].find(&needle) {

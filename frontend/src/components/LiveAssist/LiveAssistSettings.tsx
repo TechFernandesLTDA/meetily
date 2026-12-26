@@ -67,7 +67,7 @@ export function LiveAssistSettings() {
     <>
     <SettingsCard
       title="Sugestões durante a gravação"
-      description="O padrão é o Ollama nesta máquina. Nada de áudio ou texto sai do computador, a menos que o provedor de resumo seja um serviço na nuvem."
+      description="Usa a mesma IA do resumo. Nada de áudio ou texto sai do computador, a menos que ela seja um serviço na nuvem."
       className="mt-4 first:mt-0"
     >
       <div className="space-y-4">
@@ -91,7 +91,7 @@ export function LiveAssistSettings() {
           <datalist id="live-assist-models">
             {models.map((model) => <option key={model} value={model} />)}
           </datalist>
-          <p className="text-[13px] text-muted-foreground">Padrão local: llama3.2:latest. Rode `ollama pull llama3.2` se o modelo ainda não estiver instalado.</p>
+          <p className="text-[13px] text-muted-foreground">Com llama3.2:latest, o padrão, a ajuda usa o modelo do resumo, inclusive a IA do próprio app. Para usar outro modelo do Ollama só aqui, escreva o nome dele; ele precisa estar instalado.</p>
         </div>
 
         <div className="space-y-1.5">
@@ -137,7 +137,7 @@ export function LiveAssistSettings() {
 
         {cloud && (
           <p className="rounded-md border border-warning/30 bg-warning-soft px-3 py-2 text-[13px] text-warning">
-            O provedor de resumo atual é {providerLabel(summaryProvider.toLowerCase())}. O texto da transcrição será enviado a esse serviço. Para manter tudo local, escolha Ollama nas configurações de resumo. Se o campo de modelo continuar como llama3.2:latest, a ajuda ao vivo usa o modelo já salvo no resumo.
+            O provedor de resumo atual é {providerLabel(summaryProvider.toLowerCase())}. O texto da transcrição será enviado a esse serviço. Para manter tudo local, escolha a IA do app ou o Ollama nas configurações de resumo. Se o campo de modelo continuar como llama3.2:latest, a ajuda ao vivo usa o modelo já salvo no resumo.
           </p>
         )}
 
