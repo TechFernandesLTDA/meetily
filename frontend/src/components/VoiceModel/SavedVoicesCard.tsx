@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -10,22 +10,35 @@ import { safeInvoke } from '@/lib/tauriSafe';
 /** A voz é um dado biométrico: quem salvou precisa poder ver e apagar. */
 export function SavedVoicesCard() {
   const [voices, setVoices] = useState<string[] | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** O que espera confirmação: uma voz pelo nome, ou todas. */
+  const [asking, setAsking] = useState<{ name: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    void safeInvoke<string[]>('saved_voices_list').then((result) => {
-      if (result.ok) setVoices(result.value);
-    });
+  const load = useCallback(async () => {
+    const result = await safeInvoke<string[]>('saved_voices_list');
+    setFailed(!result.ok);
+    if (result.ok) setVoices(result.value);
   }, []);
 
+  useEffect(() => { void load(); }, [load]);
+
+  if (failed) {
+    return (
+      <SettingsCard title="Vozes salvas" description="Não foi possível ler as vozes salvas neste computador.">
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={() => void load()}>Tentar de novo</Button>
+        </div>
+      </SettingsCard>
+    );
+  }
   if (!voices) return null;
 
   const erase = async (name: string | null) => {
     setBusy(true);
     const result = await safeInvoke<string[]>('saved_voices_delete', { name });
     setBusy(false);
-    setAsking(false);
+    setAsking(null);
     if (!result.ok) {
       toast.error(result.error || 'Não foi possível apagar a voz');
       return;
@@ -53,7 +66,7 @@ export function SavedVoicesCard() {
                   size="sm"
                   disabled={busy}
                   aria-label={`Apagar a voz de ${name}`}
-                  onClick={() => erase(name)}
+                  onClick={() => setAsking({ name })}
                 >
                   <Trash2 /> Apagar
                 </Button>
@@ -63,16 +76,18 @@ export function SavedVoicesCard() {
           <div className="flex flex-wrap items-center gap-2">
             {asking ? (
               <>
-                <span className="text-sm">Apagar as {voices.length} vozes? Não dá para desfazer.</span>
-                <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => erase(null)}>
-                  Apagar todas
+                <span className="text-sm" role="status">
+                  {asking.name ? `Apagar a voz de ${asking.name}?` : `Apagar as ${voices.length} vozes?`} Não dá para desfazer.
+                </span>
+                <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={() => erase(asking.name)}>
+                  Sim, apagar
                 </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => setAsking(false)}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setAsking(null)}>
                   Manter
                 </Button>
               </>
             ) : (
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setAsking(true)}>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setAsking({ name: null })}>
                 Apagar todas
               </Button>
             )}

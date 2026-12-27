@@ -16,6 +16,7 @@ interface ConfirmationModalProps {
   isOpen: boolean;
   title?: string;
   confirmLabel?: string;
+  children?: React.ReactNode;
 }
 
 export function ConfirmationModal({
@@ -25,6 +26,7 @@ export function ConfirmationModal({
   isOpen,
   title = 'Excluir reunião',
   confirmLabel = 'Excluir',
+  children,
 }: ConfirmationModalProps) {
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onCancel(); }}>
@@ -33,6 +35,7 @@ export function ConfirmationModal({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{text}</DialogDescription>
         </DialogHeader>
+        {children}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>Cancelar</Button>
           <Button variant="destructive" onClick={onConfirm}>{confirmLabel}</Button>

@@ -119,7 +119,21 @@ fn plain_words(text: &str) -> Vec<String> {
 /// How dense the text is for the audio it came from. Repeating a word does not count.
 pub(crate) fn distinct_words_per_second(text: &str, seconds: f64) -> f64 {
     let words: HashSet<String> = plain_words(text).into_iter().collect();
-    words.len() as f64 / seconds.max(0.1)
+    // Chinese, Japanese, Thai and others have no spaces: a whole sentence is one "word" above.
+    // About two characters make a word there.
+    let unspaced = text.chars().filter(|c| writes_without_spaces(*c)).collect::<HashSet<char>>().len();
+    (words.len() as f64 + unspaced as f64 / 2.0) / seconds.max(0.1)
+}
+
+fn writes_without_spaces(c: char) -> bool {
+    matches!(c,
+        '\u{0E00}'..='\u{0EFF}'     // Thai, Lao
+        | '\u{1000}'..='\u{109F}'   // Burmese
+        | '\u{1780}'..='\u{17FF}'   // Khmer
+        | '\u{3040}'..='\u{30FF}'   // Hiragana, Katakana
+        | '\u{3400}'..='\u{9FFF}'   // Chinese characters
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{20000}'..='\u{323AF}')
 }
 
 pub struct WhisperEngine {
@@ -558,11 +572,14 @@ impl WhisperEngine {
     }
 
     /// The text to keep for `seconds` of audio. On noise whisper writes a word or two for many
-    /// seconds ("E aí"), or repeats them; speech never comes out that thin.
-    fn without_made_up_text(text: String, seconds: f64) -> String {
+    /// seconds ("E aí"), or repeats them. Real speech can be that thin too ("Não. Não. Não."), so
+    /// a text the model is sure of stays: of 75 invented texts, 5 reached this confidence. Thin
+    /// speech that the model doubts is still lost.
+    fn without_made_up_text(text: String, seconds: f64, confidence: f32) -> String {
         const JUDGED_FROM_SECONDS: f64 = 3.0;
         const FEWEST_WORDS_PER_SECOND: f64 = 0.5;
-        if seconds >= JUDGED_FROM_SECONDS && distinct_words_per_second(&text, seconds) < FEWEST_WORDS_PER_SECOND {
+        const SURE: f32 = 0.8;
+        if confidence < SURE && seconds >= JUDGED_FROM_SECONDS && distinct_words_per_second(&text, seconds) < FEWEST_WORDS_PER_SECOND {
             if !text.is_empty() {
                 log::debug!("Filtered thin Whisper output seconds={:.1} text_length={}", seconds, text.chars().count());
             }
@@ -725,7 +742,7 @@ impl WhisperEngine {
 
         self.checkin_state(state);
 
-        let cleaned_result = Self::without_made_up_text(Self::clean_repetitive_text(&transcript), duration_seconds);
+        let cleaned_result = Self::without_made_up_text(Self::clean_repetitive_text(&transcript), duration_seconds, confidence);
 
         Ok((cleaned_result, confidence, is_partial))
     }
@@ -773,11 +790,12 @@ impl WhisperEngine {
         state.full(params, &audio_data)?;
         let num_segments = state.full_n_segments()?;
         let transcript = Self::join_segments((0..num_segments).filter_map(|i| state.full_get_segment_text_lossy(i).ok()));
+        let confidence = mean_token_probability(Self::text_token_probabilities(ctx, &state, num_segments));
 
         self.checkin_state(state);
 
         let seconds = audio_data.len() as f64 / 16000.0;
-        Ok(Self::without_made_up_text(Self::clean_repetitive_text(&transcript), seconds))
+        Ok(Self::without_made_up_text(Self::clean_repetitive_text(&transcript), seconds, confidence))
     }
     
     pub async fn get_models_directory(&self) -> PathBuf {
@@ -1255,7 +1273,12 @@ mod tests {
 
     #[test]
     fn a_word_or_two_for_many_seconds_is_not_speech() {
-        let keep = |text: &str, seconds| WhisperEngine::without_made_up_text(text.to_string(), seconds);
+        let keep = |text: &str, seconds| WhisperEngine::without_made_up_text(text.to_string(), seconds, 0.6);
+        // Languages without spaces are not thin, and the model is sure of a real "Não. Não. Não.".
+        for text in ["我们明天下午三点开会讨论这个项目的进度", "明日の午後三時に会議をします", "พรุ่งนี้บ่ายสามโมงเราจะประชุมกัน"] {
+            assert_eq!(keep(text, 5.0), text);
+        }
+        assert_eq!(WhisperEngine::without_made_up_text("Não. Não. Não.".to_string(), 3.2, 0.93), "Não. Não. Não.");
         assert_eq!(keep("E aí", 12.0), "");
         assert_eq!(keep("E aí E aí", 6.0), "");
         // Short answers and slow speech stay.

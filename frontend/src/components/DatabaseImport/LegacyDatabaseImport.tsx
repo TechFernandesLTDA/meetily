@@ -77,7 +77,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       console.error('Error importing database:', error);
       setErrorMessage(errorText(error));
       setImportState('error');
-      toast.error(`Falha na importação: ${error}`);
+      toast.error('Falha na importação', { description: errorText(error) });
       setTimeout(() => setImportState('idle'), 3000);
     }
   };
@@ -99,7 +99,7 @@ export function LegacyDatabaseImport({ isOpen, onComplete }: LegacyDatabaseImpor
       console.error('Error initializing database:', error);
       setErrorMessage(errorText(error));
       setImportState('error');
-      toast.error(`Falha ao criar o banco de dados: ${error}`);
+      toast.error('Falha ao criar o banco de dados', { description: errorText(error) });
       setTimeout(() => setImportState('idle'), 3000);
     }
   };

@@ -59,23 +59,40 @@ pub fn split(transcript: &str, max_chars: usize) -> Vec<String> {
     parts
 }
 
-/// Word beginnings that carry meaning, so "enviar a proposta" matches "envio da proposta".
-fn stems(text: &str) -> HashSet<String> {
-    fold(text)
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|word| word.chars().count() > 3 || word.chars().any(|c| c.is_ascii_digit()))
-        .map(|word| word.chars().take(4).collect())
+/// The words that say what an item is about. Endings of long words are dropped, so "revisar a
+/// proposta" matches "revisão da proposta". Names stay whole: "Fernanda" is not "Fernando".
+fn keywords(text: &str) -> HashSet<String> {
+    const EMPTY: [&str; 40] = [
+        "a", "o", "as", "os", "um", "uma", "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "e", "ou", "que", "com",
+        "para", "pra", "pro", "por", "pelo", "pela", "ao", "aos", "se", "ate", "seu", "sua", "the", "to", "of", "and", "for", "in",
+        "on", "with",
+    ];
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .enumerate()
+        .map(|(position, word)| {
+            let plain = fold(word);
+            // The first word has a capital anyway. It is taken for a name unless it looks like
+            // the action that opens a task ("Enviar", "Revisão").
+            let action = position == 0 && (plain.ends_with('r') || plain.ends_with("ao"));
+            let name = word.starts_with(char::is_uppercase) && !action;
+            if name || plain.chars().count() <= 5 { plain } else { plain.chars().take(5).collect() }
+        })
+        .filter(|word| !EMPTY.contains(&word.as_str()))
         .collect()
 }
 
-/// The same task or decision, told in two parts with other words.
+/// The same task or decision, told in two parts with other words. One has to say everything the
+/// other says: losing a task ("ligar para a Ana", "ligar para o Leo") is worse than showing one twice.
 pub fn same_item(a: &str, b: &str) -> bool {
-    let (a, b) = (stems(a), stems(b));
+    let (a, b) = (keywords(a), keywords(b));
     if a.is_empty() || b.is_empty() {
-        return a == b;
+        return false;
     }
-    let shared = a.intersection(&b).count() as f32;
-    shared / (a.len() + b.len()) as f32 * 2.0 >= 0.75
+    let (short, long) = if a.len() <= b.len() { (&a, &b) } else { (&b, &a) };
+    let says_no = |words: &HashSet<String>| ["nao", "nunca", "sem", "not", "no"].iter().any(|word| words.contains(*word));
+    short.is_subset(long) && long.len() - short.len() <= 1 && short.len() >= 2 && says_no(short) == says_no(long)
+        || short == long
 }
 
 #[cfg(test)]
@@ -116,5 +133,21 @@ mod tests {
         assert!(!same_item("Enviar a proposta revisada", "Enviar o contrato revisado"));
         assert!(!same_item("Pagar a parcela 2", "Pagar a parcela 3"));
         assert!(!same_item("Revisar o cronograma", "Atualizar a planilha de custos"));
+        assert!(same_item("Enviar a proposta", "enviar a proposta revisada"));
+        assert!(same_item("Revisar o cronograma", "Revisão do cronograma"));
+        for (a, b) in [
+            ("Ligar para a Ana", "Ligar para o Leo"),
+            ("Enviar proposta para o cliente Alfa", "Enviar proposta para o cliente Beta"),
+            ("Enviar o contrato para o João", "Enviar o contrato para o Pedro"),
+            ("Aprovar o orçamento de marketing", "Não aprovar o orçamento de marketing"),
+            ("Ligar para a Fernanda", "Ligar para o Fernando"),
+            ("Falar com a Renata", "Falar com o Renato"),
+            ("Fernanda assume o projeto", "Fernando assume o projeto"),
+            ("Enviar proposta à Marina", "Enviar proposta à Mariana"),
+            ("Enviar o contrato", "Enviar o contato"),
+            ("", ""),
+        ] {
+            assert!(!same_item(a, b), "{a} / {b}");
+        }
     }
 }

@@ -62,6 +62,9 @@ pub struct SidecarManager {
 /// Ids only grow, across restarts of the sidecar too.
 static LAST_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
 
+/// Last line of the sidecar before it exits by itself.
+const GOODBYE: &str = r#"{"type":"goodbye"}"#;
+
 struct ResponseReader {
     stdout: BufReader<ChildStdout>,
     /// Start of a line whose reader gave up. Kept, or the next one would read half a response.
@@ -417,7 +420,11 @@ impl SidecarManager {
         let id = LAST_REQUEST_ID.fetch_add(1, Ordering::SeqCst) + 1;
         request["id"] = id.into();
         let mut abandoned = AbandonGuard { stdin: self.stdin_writer.clone(), id, answered: false };
-        write_line(&self.stdin_writer, &request.to_string()).await?;
+        if let Err(error) = write_line(&self.stdin_writer, &request.to_string()).await {
+            // The process is gone: the next call starts another one.
+            self.is_healthy.store(false, Ordering::SeqCst);
+            return Err(error);
+        }
 
         let own_response = async {
             loop {
@@ -459,10 +466,12 @@ impl SidecarManager {
             .await
             .context("Failed to read response from stdout")?;
         let line = std::mem::take(&mut reader.partial);
-        if line.is_empty() {
-            return Err(anyhow!("Sidecar closed stdout (process may have crashed)"));
+        let line = String::from_utf8_lossy(&line).trim().to_string();
+        if line.is_empty() || line == GOODBYE {
+            self.is_healthy.store(false, Ordering::SeqCst);
+            return Err(anyhow!("Sidecar stopped"));
         }
-        Ok(String::from_utf8_lossy(&line).trim().to_string())
+        Ok(line)
     }
 
     /// Send ping to keep sidecar alive

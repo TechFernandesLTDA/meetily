@@ -337,6 +337,24 @@ pub(crate) async fn complete_text<R: Runtime>(
     }
 }
 
+/// Clients with a word that starts with the sounds of some word of the conversation: the
+/// transcription may have written the name wrong. Five sounds, because with three letters most
+/// names match something in a long meeting ("Vértice" and "ver").
+fn maybe_mentioned(clients: &[String], talk: &str) -> Vec<String> {
+    use crate::audio::transcription::vocabulary::sound_of;
+    let sounds = |text: &str| -> std::collections::HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().count() >= 3).map(sound_of).collect()
+    };
+    let said = sounds(talk);
+    let mentioned = |name: &str| {
+        sounds(name).iter().any(|sound| {
+            let start: String = sound.chars().take(5).collect();
+            if start.chars().count() < 5 { said.contains(&start) } else { said.iter().any(|word| word.starts_with(&start)) }
+        })
+    };
+    clients.iter().filter(|client| mentioned(client)).cloned().collect()
+}
+
 /// Model first (one retry on an invalid answer), heuristic after that.
 /// The boolean says whether the model produced the result. `Err` only when
 /// the run was cancelled.
@@ -468,12 +486,20 @@ async fn organize_meeting<R: Runtime>(
         categories: &settings.categories,
         evidence: &evidence,
     };
+    // The list only helps with the spelling of a name that was said. A cloud provider does not
+    // need to know the other clients.
+    let provider = crate::live_assist::load_summary_hint(pool).await.provider;
+    let listed = if crate::live_assist::provider_is_cloud(&provider) {
+        maybe_mentioned(&settings.known_clients, &evidence)
+    } else {
+        settings.known_clients.clone()
+    };
     let input = PromptInput {
         transcript: &transcript,
         summary: summary.as_deref(),
         context: context.as_deref(),
         date_label: &date_label,
-        known_clients: &settings.known_clients,
+        known_clients: &listed,
         categories: &settings.categories,
     };
     let (mut classification, from_model) = classify(app, pool, meeting_id, &input, &rules, options.cancel).await?;
@@ -897,6 +923,14 @@ mod tests {
             category: "Cliente".into(),
             tags: vec!["custos".into()],
         }
+    }
+
+    #[test]
+    fn a_cloud_provider_only_gets_clients_that_may_have_been_mentioned() {
+        let clients: Vec<String> = ["Aurora Têxtil", "Boreal", "KronoFlow", "Vértice"].iter().map(|name| name.to_string()).collect();
+        let talk = "O pessoal da Áurora pediu prazo, e o cronoflou ficou para depois. Vamos ver a solução técnica do porto.";
+        assert_eq!(maybe_mentioned(&clients, talk), vec!["Aurora Têxtil", "KronoFlow"]);
+        assert!(maybe_mentioned(&clients, "bom dia").is_empty());
     }
 
     #[test]

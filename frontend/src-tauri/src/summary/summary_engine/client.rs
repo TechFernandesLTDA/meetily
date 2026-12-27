@@ -43,6 +43,11 @@ enum Request {
     },
 }
 
+/// The model file is on this computer.
+pub fn is_downloaded(app_data_dir: &PathBuf, model_name: &str) -> bool {
+    get_cached_model_path(app_data_dir, model_name).is_ok_and(|path| path.exists())
+}
+
 /// What a caller may change in a request to the built-in AI.
 #[derive(Debug, Clone, Default)]
 pub struct GenerateOptions {

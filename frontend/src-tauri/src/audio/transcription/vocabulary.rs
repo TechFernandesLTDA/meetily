@@ -18,7 +18,7 @@ const MIN_SOUND_CHARS: usize = 4;
 
 struct Term {
     written: String,
-    /// Written in a way ordinary Portuguese words are not ("KronoFlow", "Totvs", "Whey").
+    /// Written in a way ordinary words are not ("KronoFlow", "B3").
     distinctive: bool,
 }
 
@@ -116,9 +116,8 @@ fn is_distinctive(written: &str) -> bool {
     let inner_capital = written
         .split_whitespace()
         .any(|word| word.chars().any(char::is_lowercase) && word.chars().skip(1).any(char::is_uppercase));
-    let folded = fold(written);
-    let foreign = folded.contains(['k', 'w', 'y']) || folded.contains("ph") || folded.contains("th");
-    inner_capital || foreign || folded.chars().any(|c| c.is_ascii_digit())
+    // K, W, Y or PH are not enough: a client called "Kasa" sounds just like "casa".
+    inner_capital || written.chars().any(|c| c.is_ascii_digit())
 }
 
 fn starts_sentence(text: &str, at: usize) -> bool {
@@ -146,7 +145,7 @@ fn words_of(text: &str) -> Vec<Word<'_>> {
 
 /// How the text sounds in Brazilian Portuguese, without spaces. Not a full phonetic
 /// transcription: only the spellings speech models swap.
-fn sound_of(text: &str) -> String {
+pub(crate) fn sound_of(text: &str) -> String {
     // `fold` drops the cedilla; keep its sound.
     let letters: Vec<char> = fold(&text.replace(['ç', 'Ç'], "ss")).chars().filter(|c| c.is_alphanumeric()).collect();
     let vowel = |c: Option<&char>| c.is_some_and(|c| "aeiouy".contains(*c));
@@ -228,7 +227,7 @@ mod tests {
     use super::*;
 
     fn vocabulary() -> Vocabulary {
-        Vocabulary::new(["KronoFlow", "Tech Fernandes", "Vale", "Concerto", "Matheus Azevedo", "Marina", "TOTVS", "SLA"])
+        Vocabulary::new(["KronoFlow", "Tech Fernandes", "Vale", "Concerto", "Matheus Azevedo", "Marina", "TOTVS", "SLA", "Kasa", "Kilo"])
     }
 
     #[test]
@@ -253,6 +252,7 @@ mod tests {
             "a marinha chegou na marina",
             "o tech, Fernandes, é bom",
             "sla, acho que sim",
+            "a casa fica a um quilo daqui",
             "",
             "…",
         ] {

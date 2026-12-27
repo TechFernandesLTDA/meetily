@@ -179,8 +179,8 @@ export function PreferenceSettings() {
 
         <div className="space-y-4">
           {/* Database Location */}
-          {/* <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">Banco de dados</div>
+          <div className="p-4 border rounded-lg bg-muted">
+            <div className="text-sm font-medium mb-2">Dados do app: banco e modelos</div>
             <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
               {storageLocations?.database || 'Carregando...'}
             </div>
@@ -191,22 +191,7 @@ export function PreferenceSettings() {
               <FolderOpen className="w-4 h-4" />
               Abrir pasta
             </button>
-          </div> */}
-
-          {/* Models Location */}
-          {/* <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">Modelos Whisper</div>
-            <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
-              {storageLocations?.models || 'Carregando...'}
-            </div>
-            <button
-              onClick={() => handleOpenFolder('models')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Abrir pasta
-            </button>
-          </div> */}
+          </div>
 
           {/* Recordings Location */}
           <div className="p-4 border rounded-lg bg-muted">
@@ -222,12 +207,6 @@ export function PreferenceSettings() {
               Abrir pasta
             </button>
           </div>
-        </div>
-
-        <div className="mt-4 p-3 bg-brand-soft rounded-md">
-          <p className="text-xs text-brand">
-            <strong>Observação:</strong> o banco de dados e os modelos ficam juntos na pasta de dados do app.
-          </p>
         </div>
       </div>
 

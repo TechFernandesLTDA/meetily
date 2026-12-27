@@ -65,7 +65,21 @@ impl Backend for SystemVault {
 #[derive(Clone)]
 pub struct Vault {
     backend: Arc<dyn Backend>,
-    cache: Arc<Mutex<HashMap<String, Option<String>>>>,
+    cache: Arc<Mutex<Cache>>,
+}
+
+#[derive(Default)]
+struct Cache {
+    known: HashMap<String, Option<String>>,
+    /// Grows on every change, so a slow read does not put back a value that was replaced.
+    changes: u64,
+}
+
+impl Cache {
+    fn forget(&mut self, name: &str) {
+        self.known.remove(name);
+        self.changes += 1;
+    }
 }
 
 impl Vault {
@@ -85,19 +99,26 @@ impl Vault {
     }
 
     pub async fn get(&self, name: &str) -> Result<Option<String>, VaultError> {
-        if let Some(known) = self.cache.lock_or_recover().get(name) {
-            return Ok(known.clone());
-        }
+        let seen = {
+            let cache = self.cache.lock_or_recover();
+            if let Some(known) = cache.known.get(name) {
+                return Ok(known.clone());
+            }
+            cache.changes
+        };
         let wanted = name.to_string();
         let value = self.run(move |backend| backend.get(&wanted)).await?;
-        self.cache.lock_or_recover().insert(name.to_string(), value.clone());
+        let mut cache = self.cache.lock_or_recover();
+        if cache.changes == seen {
+            cache.known.insert(name.to_string(), value.clone());
+        }
         Ok(value)
     }
 
     /// Stores the value and reads it back from the vault itself: only then may the caller
     /// erase another copy.
     pub async fn set(&self, name: &str, value: &str) -> Result<(), VaultError> {
-        self.cache.lock_or_recover().remove(name);
+        self.cache.lock_or_recover().forget(name);
         let (target, wanted) = (name.to_string(), value.to_string());
         self.run(move |backend| {
             backend.set(&target, &wanted)?;
@@ -107,14 +128,17 @@ impl Vault {
             }
         })
         .await?;
-        self.cache.lock_or_recover().insert(name.to_string(), Some(value.to_string()));
+        // A read that began before the write ended may have cached the old value.
+        self.cache.lock_or_recover().forget(name);
         Ok(())
     }
 
     pub async fn delete(&self, name: &str) -> Result<(), VaultError> {
-        self.cache.lock_or_recover().remove(name);
+        self.cache.lock_or_recover().forget(name);
         let target = name.to_string();
-        self.run(move |backend| backend.delete(&target)).await
+        let result = self.run(move |backend| backend.delete(&target)).await;
+        self.cache.lock_or_recover().forget(name);
+        result
     }
 }
 
@@ -196,9 +220,52 @@ mod tests {
     async fn real_vault_round_trip() {
         let vault = Vault::new(Arc::new(SystemVault { service: "com.techfernandes.meetilylive.teste".into() }));
         vault.set("teste/ida-e-volta", "valor de teste").await.unwrap();
-        vault.cache.lock_or_recover().clear();
+        vault.cache.lock_or_recover().known.clear();
         assert_eq!(vault.get("teste/ida-e-volta").await.unwrap().as_deref(), Some("valor de teste"));
         vault.delete("teste/ida-e-volta").await.unwrap();
         assert_eq!(vault.get("teste/ida-e-volta").await.unwrap(), None);
+    }
+
+    /// Hands over the old value only after a new one was saved.
+    struct SlowRead {
+        value: Mutex<Option<String>>,
+        started: std::sync::mpsc::Sender<()>,
+        go_on: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl Backend for SlowRead {
+        fn get(&self, _: &str) -> Result<Option<String>, VaultError> {
+            let value = self.value.lock_or_recover().clone();
+            let wait = self.go_on.lock_or_recover().take();
+            if let Some(wait) = wait {
+                self.started.send(()).unwrap();
+                wait.recv().unwrap();
+            }
+            Ok(value)
+        }
+        fn set(&self, _: &str, value: &str) -> Result<(), VaultError> {
+            *self.value.lock_or_recover() = Some(value.to_string());
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> Result<(), VaultError> {
+            *self.value.lock_or_recover() = None;
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_read_does_not_bring_back_a_replaced_key() {
+        let (started, has_started) = std::sync::mpsc::channel();
+        let (release, go_on) = std::sync::mpsc::channel();
+        let vault = Vault::new(Arc::new(SlowRead { value: Mutex::new(Some("antiga".into())), started, go_on: Mutex::new(Some(go_on)) }));
+        let reader = tokio::spawn({
+            let vault = vault.clone();
+            async move { vault.get("chave").await }
+        });
+        tokio::task::spawn_blocking(move || has_started.recv().unwrap()).await.unwrap();
+        vault.set("chave", "nova").await.unwrap();
+        release.send(()).unwrap();
+        assert_eq!(reader.await.unwrap().unwrap().as_deref(), Some("antiga"));
+        assert_eq!(vault.get("chave").await.unwrap().as_deref(), Some("nova"));
     }
 }

@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 
 
 export function About() {
-    const [currentVersion, setCurrentVersion] = useState<string>('1.8.3');
+    const [currentVersion, setCurrentVersion] = useState<string>('1.9.0');
     const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
     const [isChecking, setIsChecking] = useState(false);
     const [showUpdateDialog, setShowUpdateDialog] = useState(false);
@@ -20,9 +20,9 @@ export function About() {
         getVersion().then(setCurrentVersion).catch(console.error);
     }, []);
 
-    const handleContactClick = async () => {
+    const openOriginal = async () => {
         try {
-            await invoke('open_external_url', { url: 'https://meetily.zackriya.com/#about' });
+            await invoke('open_external_url', { url: 'https://github.com/Zackriya-Solutions/meetily' });
         } catch (error) {
             console.error('Failed to open link:', error);
         }
@@ -104,7 +104,7 @@ export function About() {
                 <div className="grid grid-cols-2 gap-2">
                     <div className="bg-muted rounded p-3 hover:bg-muted transition-colors">
                         <h3 className="font-bold text-sm text-foreground mb-1">Privacidade em primeiro lugar</h3>
-                        <p className="text-xs text-muted-foreground leading-relaxed">O áudio e a transcrição ficam no seu computador. O texto só vai para a nuvem se você escolher um provedor de IA externo.</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed">O áudio e a transcrição ficam no seu computador. O texto só sai dele se você escolher uma IA na nuvem ou ligar a pesquisa na internet.</p>
                     </div>
                     <div className="bg-muted rounded p-3 hover:bg-muted transition-colors">
                         <h3 className="font-bold text-sm text-foreground mb-1">Use qualquer modelo</h3>
@@ -121,30 +121,14 @@ export function About() {
                 </div>
             </div>
 
-            {/* Coming Soon - Compact */}
-            <div className="bg-brand-soft rounded p-3">
-                <p className="text-sm text-brand">
-                    <span className="font-bold">Em breve:</span> uma biblioteca de agentes de IA locais para automatizar follow-ups, acompanhar tarefas e muito mais.
-                </p>
-            </div>
-
-            {/* CTA Section - Compact */}
-            <div className="text-center space-y-2">
-                <h3 className="text-sm font-medium text-foreground">Quer levar sua empresa mais longe?</h3>
-                <p className="text-sm text-muted-foreground">
-                    Se você planeja criar agentes de IA sob medida, com privacidade em primeiro lugar, ou um produto feito para a sua <span className="font-bold">empresa</span>, a Zackriya pode ajudar.
-                </p>
-                <Button type="button" size="sm" onClick={handleContactClick}>
-                    Falar com a equipe da Zackriya
-                </Button>
-            </div>
-
             {/* Footer - Compact */}
             <div className="pt-2 border-t border-border text-center">
                 <p className="text-xs text-muted-foreground/80">
                     Meetily Live Plus: modificado por Renan Locatiz Fernandes (Tech Fernandes).
                     <br />
-                    Baseado no Meetily, projeto de código aberto da Zackriya Solutions.
+                    Baseado no{' '}
+                    <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={openOriginal}>Meetily</button>
+                    , projeto de código aberto da Zackriya Solutions.
                 </p>
             </div>
             <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso.</p>

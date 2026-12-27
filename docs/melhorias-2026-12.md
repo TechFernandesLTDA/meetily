@@ -71,6 +71,25 @@ Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. El
 | Nome técnico do provedor ("builtin-ai") na tela de perguntas | 1 | leitura |
 | Trava que derrubava as ações seguintes depois de uma falha, inclusive parar e salvar a gravação | 152 | `a_panic_while_holding_the_lock_does_not_block_the_next_user` |
 
+## Defeitos achados na revisão da 1.9.0
+
+Duas revisões independentes do código da versão, antes de publicar. Não contam como melhoria: a maioria nasceu nesta rodada.
+
+| Defeito | Correção |
+| --- | --- |
+| Fala em chinês, japonês e tailandês era descartada como texto inventado, porque não tem espaço entre palavras. Em português, "Não. Não. Não." também sumia. | Conta caracteres nessas escritas, e só descarta quando o Whisper tem confiança abaixo de 0,8. Custo medido: 5 dos 75 textos inventados em áudio sem fala voltam a passar. |
+| Tarefas diferentes viravam uma só ("Ligar para a Ana" e "Ligar para o Leo"), e "Aprovar" se juntava com "Não aprovar". | Só junta itens de partes diferentes da reunião, um precisa conter tudo o que o outro diz, e nomes próprios são comparados inteiros. |
+| "Dia 10 do mês que vem" caía no mês atual. | Regra própria para "mês que vem" e "próximo mês". |
+| Uma lista de tarefas pela metade tomava o lugar da completa, sem aviso. | A lista de antes fica, com aviso; sem lista anterior, a parcial aparece como parcial. |
+| Um cliente "Kasa" trocava toda "casa" da transcrição. | Só nomes com maiúscula no meio ou número dispensam a maiúscula na transcrição. |
+| Depois de cancelar um pedido longo, a IA do app falhava por até 30 s. | O cancelamento conta como atividade, e o app reabre o motor quando ele fecha. |
+| Ajuda ao vivo parava para quem usa Ollama e não baixou o modelo do app. | Volta ao Ollama. |
+| Chave do servidor próprio podia ser apagada se o cofre não respondesse. | Só apaga quando a tela conseguiu consultar o cofre. |
+| Excluir uma reunião deixava áudio e transcrição no disco, e o aviso dizia que tudo tinha saído. | O aviso diz a verdade e oferece apagar os arquivos. |
+| A lista inteira de clientes ia para a IA na nuvem. | Vão só os nomes que começam com o som de alguma palavra da conversa. Com 30 nomes inventados e 386 frases públicas sem relação, 5 letras iguais deixam passar 5 nomes; com 3 letras, passavam 20. |
+
+Piloto do app medido de novo durante as correções, com 9 reuniões inventadas novas: 16 de 16 tarefas com o dono certo nas 4 curtas e 15 de 20 nas 5 longas. Entre as encontradas, 3 datas de 31 saíram diferentes do gabarito, uma delas discutível ("até dia 18", dito no dia 18). Nenhum responsável trocado no e-mail, mas 2 dos 9 vieram assinados "Você"; agora a assinatura usa o nome das Configurações, ou fica em branco. Não investiguei se as tarefas que faltaram nas longas foram omitidas pela IA ou perdidas depois.
+
 ## Hipóteses que a medição derrubou
 
 - **"O que vale para o turbo vale para os outros."** Errado duas vezes: a busca em feixe com 1 candidato piorou o *small*, e a de 5 não ajuda o *medium*. Agora o ajuste é por modelo, e o resumo direto só vale no modelo medido.

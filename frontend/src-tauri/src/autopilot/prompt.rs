@@ -38,6 +38,17 @@ pub fn clamp_transcript(text: &str) -> String {
     )
 }
 
+/// The model signs as "Você", the label of the microphone. The user signs with the name in
+/// Settings, or by hand.
+pub fn signed_by_the_user(body: &str, me: &str) -> String {
+    let body = body.trim_end();
+    let (text, last) = body.rsplit_once('\n').unwrap_or(("", body));
+    if !matches!(last.trim().trim_matches(['*', '.', ',']), "Você" | "você" | "[Você]") {
+        return body.to_string();
+    }
+    format!("{text}\n{}", me.trim()).trim_end().to_string()
+}
+
 /// What was already found, for the title and the e-mail. The owner of the app is "Você" in the
 /// task list; whoever receives the e-mail has to read a name, or "eu".
 pub fn agreed_block(tasks: &[TaskItem], decisions: &[String], me: &str) -> String {
@@ -146,6 +157,13 @@ mod tests {
         assert!(clamped.ends_with("zzz"));
         assert!(clamped.contains("omitido"));
         assert!(clamped.chars().count() < 31_000);
+    }
+
+    #[test]
+    fn the_email_is_not_signed_as_voce() {
+        assert_eq!(signed_by_the_user("Olá.\n\nAtenciosamente,\nVocê", "Renata"), "Olá.\n\nAtenciosamente,\nRenata");
+        assert_eq!(signed_by_the_user("Olá.\n\nAtenciosamente,\nVocê\n", ""), "Olá.\n\nAtenciosamente,");
+        assert_eq!(signed_by_the_user("Obrigado, você ajudou.", "Renata"), "Obrigado, você ajudou.");
     }
 
     #[test]

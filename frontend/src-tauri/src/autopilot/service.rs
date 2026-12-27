@@ -22,7 +22,7 @@ use super::model::{
 };
 use super::parse::parse_extraction;
 use super::plan::{plan_target, Configured, LocalChoice, Plan};
-use super::prompt::{agreed_block, build_user_prompt, RETRY_SUFFIX, SYSTEM_PROMPT};
+use super::prompt::{agreed_block, build_user_prompt, signed_by_the_user, RETRY_SUFFIX, SYSTEM_PROMPT};
 use super::store;
 
 pub const EVENT_PROGRESS: &str = "autopilot-progress";
@@ -156,8 +156,10 @@ async fn ask_extraction<E: Engine>(
 fn merge_part(all: &mut Extraction, part: Extraction) {
     use crate::transcript_parts::same_item;
     let owner_key = |owner: &Option<String>| owner.as_deref().map(crate::organize::text::fold);
+    // Only against the parts before: inside one answer the model already told them apart.
+    let before = all.tasks.len();
     for task in part.tasks {
-        let known = all.tasks.iter_mut().find(|known| {
+        let known = all.tasks[..before].iter_mut().find(|known| {
             let same_owner = known.owner.is_none() || task.owner.is_none() || owner_key(&known.owner) == owner_key(&task.owner);
             same_owner && same_item(&known.text, &task.text)
         });
@@ -170,8 +172,9 @@ fn merge_part(all: &mut Extraction, part: Extraction) {
         }
     }
     for (list, items) in [(&mut all.decisions, part.decisions), (&mut all.pending, part.pending)] {
+        let before = list.len();
         for item in items {
-            if !list.iter().any(|known| same_item(known, &item)) {
+            if !list[..before].iter().any(|known| same_item(known, &item)) {
                 list.push(item);
             }
         }
@@ -309,6 +312,7 @@ pub(super) async fn pipeline<E: Engine>(
                 for due in extraction.tasks.iter_mut().filter_map(|task| task.due.as_mut()) {
                     *due = crate::workspace::tasks::due_with_date(due, meeting_day);
                 }
+                extraction.email_body = extraction.email_body.map(|body| signed_by_the_user(&body, &me));
                 store::save_extraction(pool, meeting_id, &extraction).await.map_err(db)?;
                 if wanted.tasks {
                     steps.insert(STEP_TASKS.to_string(), STATE_DONE.to_string());

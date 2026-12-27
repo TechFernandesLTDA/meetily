@@ -38,6 +38,7 @@ const IMPORT_LABELS: Record<string, string> = {
 
 const ORIGIN_MESSAGES: Record<string, string> = {
   model: 'Tarefas extraídas pelo modelo de resumo.',
+  partial: 'Uma parte da reunião não pôde ser lida: pode faltar tarefa. Gere de novo para completar.',
   autopilot: 'Tarefas aproveitadas do piloto automático.',
   rules: 'Tarefas tiradas do resumo, sem usar modelo.',
   empty: 'Nenhuma tarefa encontrada nesta reunião.',

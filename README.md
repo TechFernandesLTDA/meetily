@@ -76,7 +76,7 @@ Observações:
 ## Privacidade
 
 - Áudio, transcrições e resumos ficam no seu computador.
-- O texto da transcrição só sai da máquina se você escolher um provedor na nuvem para o resumo ou para a ajuda ao vivo. A tela avisa quando isso acontece.
+- O texto da transcrição só sai da máquina se você escolher um provedor na nuvem para o resumo ou para a ajuda ao vivo. A pesquisa na internet, que vem desligada, envia só siglas, nomes próprios e expressões entre aspas à Wikipédia e ao DuckDuckGo. A tela avisa quando isso acontece.
 - Se o provedor principal roda local, o app nunca usa um provedor reserva na nuvem.
 - As chaves de API ficam no cofre do sistema (Keychain no Mac, Gerenciador de Credenciais no Windows, Secret Service no Linux) e não aparecem nos registros. Sem cofre disponível, ficam no banco local do app.
 - Nenhum serviço pago vem configurado e nenhuma chave vem incluída no app.
@@ -167,6 +167,7 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
+| [1.9.0](docs/releases/1.9.0.md) | em preparação | Tarefas, prazos e e-mail mais certos com a IA do próprio app, segunda escuta, chaves no cofre do sistema e identidade nova |
 | [1.8.3](docs/releases/1.8.3.md) | 19/12/2026 | Manutenção: instaladores gerados com ferramentas fixas e Linux mais estável; o app é o mesmo da 1.8.2 |
 | [1.8.2](docs/releases/1.8.2.md) | 18/12/2026 | Eco e falas de preenchimento fora da IA, menos pessoas falsas, sem reunião duplicada, ajuda ao vivo mais estável |
 | [1.8.1](docs/releases/1.8.1.md) | 07/12/2026 | Aviso de gravação automática não cobre mais a sugestão de nome |

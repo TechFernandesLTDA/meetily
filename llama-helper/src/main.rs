@@ -751,6 +751,9 @@ fn main() -> Result<()> {
                                 send_response(&Response::Response { id, text, error: None })?;
                             }
                             Err(e) => {
+                                // A long request that was cancelled is activity too: without
+                                // this the idle check below would close the process.
+                                state.update_activity();
                                 send_response(&Response::Response {
                                     id,
                                     text: String::new(),

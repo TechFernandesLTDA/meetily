@@ -787,6 +787,7 @@ pub async fn api_delete_meeting<R: Runtime>(
     state: tauri::State<'_, AppState>,
     meeting_id: String,
     auth_token: Option<String>,
+    delete_files: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     log_info!(
         "api_delete_meeting called for meeting_id(native): {}, auth_token: {}",
@@ -796,12 +797,25 @@ pub async fn api_delete_meeting<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
+    // Read before the row goes. A folder that another meeting also points to is never erased.
+    let folder = MeetingsRepository::folder_of(pool, &meeting_id).await.map_err(|e| format!("Failed to delete meeting: {}", e))?;
+
     match MeetingsRepository::delete_meeting(pool, &meeting_id).await {
         Ok(true) => {
             log_info!("Successfully deleted meeting {}", meeting_id);
+            let folder = folder.map(|(path, shared)| (std::path::PathBuf::from(path), shared)).filter(|(path, _)| path.is_dir());
+            let mut files_left = folder.is_some();
+            if let (Some((folder, false)), Some(true)) = (folder, delete_files) {
+                let erased = tokio::task::spawn_blocking(move || crate::audio::meeting_files::erase(&folder)).await;
+                files_left = !matches!(erased, Ok(Ok(true)));
+                if files_left {
+                    log_warn!("The files of meeting {} were not all erased", meeting_id);
+                }
+            }
             Ok(serde_json::json!({
                 "status": "success",
-                "message": "Meeting deleted successfully"
+                "message": "Meeting deleted successfully",
+                "filesLeft": files_left
             }))
         }
         Ok(false) => {
@@ -1303,7 +1317,7 @@ pub async fn api_get_custom_openai_config<R: Runtime>(
 
     let pool = state.db_manager.pool();
 
-    match SettingsRepository::get_custom_openai_config(pool).await {
+    match SettingsRepository::get_custom_openai_config_to_edit(pool).await {
         Ok(config) => {
             if let Some(config) = &config {
                 log_info!(

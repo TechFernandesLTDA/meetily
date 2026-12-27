@@ -68,7 +68,7 @@ export function LiveAssistSettings() {
     <>
     <SettingsCard
       title="Sugestões durante a gravação"
-      description="Usa a mesma IA do resumo. Nada de áudio ou texto sai do computador, a menos que ela seja um serviço na nuvem."
+      description="Usa a mesma IA do resumo. Nada de áudio ou texto sai do computador, a menos que ela seja um serviço na nuvem ou que você ligue a pesquisa na internet em Recursos."
       className="mt-4 first:mt-0"
     >
       <div className="space-y-4">

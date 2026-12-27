@@ -18,9 +18,9 @@ A transcrição é sempre feita no computador: **o áudio nunca é enviado**. O 
 
 | Quando | Para onde | O que vai |
 |---|---|---|
-| Ao baixar um modelo de IA | Hugging Face ou GitHub | O pedido do arquivo. Nenhum dado de reunião. |
+| Ao baixar um modelo de IA | Hugging Face, GitHub ou o repositório do Ollama | O pedido do arquivo. Nenhum dado de reunião. |
 | Ao abrir o aplicativo e de tempos em tempos | GitHub | A consulta por versão nova. Nenhum dado de reunião. |
-| Se você escolher uma IA na nuvem para o resumo | Anthropic, OpenAI, OpenRouter, Groq ou o servidor que você configurar | O texto da transcrição, as suas perguntas e instruções. Essa escolha vale também para a ajuda ao vivo, as tarefas, a classificação e as perguntas às reuniões. |
+| Se você escolher uma IA na nuvem para o resumo | Anthropic, OpenAI, OpenRouter, Groq ou o servidor que você configurar | O texto da transcrição, as suas perguntas e instruções e o que ajuda a entender a conversa: participantes, cliente, projeto, assunto, pauta, categoria e etiquetas da reunião. Da sua lista de clientes, só os nomes que começam com o som de alguma palavra dita na conversa. Essa escolha vale também para a ajuda ao vivo, as tarefas, a classificação e as perguntas às reuniões, que enviam trechos das reuniões consultadas. Na ajuda ao vivo, o seu perfil, o glossário e as reuniões anteriores não são enviados. |
 | Se você ligar a pesquisa na internet da ajuda ao vivo (vem desligada) | Wikipédia e DuckDuckGo | Termos ditos na reunião que o aplicativo não conhece: siglas, expressões entre aspas e **nomes próprios**, um por vez, sem o resto da conversa. |
 | Se você testar a conexão com o Jev (vem desligada) | TypeSafe AI ou o servidor que você configurar | A sua chave e uma pergunta de teste. Nenhum recurso desta versão envia dados de reunião a ele. |
 
@@ -47,7 +47,9 @@ O aplicativo grava e transcreve a voz de quem participa. Avisar as pessoas e ter
 
 ## Como apagar os seus dados
 
-Você pode apagar uma reunião na própria lista. Para apagar tudo, feche o aplicativo e apague a pasta de dados e a de gravações, que aparecem em Configurações. Desinstalar o aplicativo não apaga essas pastas.
+Ao excluir uma reunião, ela sai do aplicativo com a transcrição e o resumo. O áudio e a cópia da transcrição na pasta de gravações só são apagados se você marcar essa opção na hora de excluir. As tarefas que você criou, editou ou concluiu ficam na lista de tarefas, e o que você exportou para outro lugar continua lá.
+
+Para apagar tudo, feche o aplicativo e apague a pasta de dados e a de gravações, que aparecem em Configurações. No Mac, a pasta de dados é `~/Library/Application Support/com.techfernandes.meetilylive`; no Windows, `%APPDATA%\com.techfernandes.meetilylive`; no Linux, `~/.local/share/com.techfernandes.meetilylive`. As chaves de API ficam no cofre do sistema: apague-as antes, nas configurações da IA, ou no próprio cofre. Desinstalar o aplicativo não apaga nada disso.
 
 ## Os seus direitos e contato
 

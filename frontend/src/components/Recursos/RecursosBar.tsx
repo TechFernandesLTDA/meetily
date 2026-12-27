@@ -165,7 +165,7 @@ export function RecursosSettings() {
   return (
     <SettingsCard
       title="Recursos"
-      description="Tudo começa ligado, menos a tradução, que fica automática: só entra quando a fala parece inglês ou espanhol. A pesquisa na internet manda apenas o termo para a Wikipédia e o DuckDuckGo, sem chave. O resto fica nesta máquina, salvo o provedor de resumo que você já configurou."
+      description="A pesquisa na internet começa desligada: ligada, ela manda siglas, nomes próprios e expressões entre aspas à Wikipédia e ao DuckDuckGo, um por vez, sem o resto da conversa. A tradução é automática: só entra quando a fala parece inglês ou espanhol. Os outros recursos começam ligados e ficam neste computador, a menos que o provedor de resumo seja um serviço na nuvem."
       className="mt-4 first:mt-0"
     >
       <div>

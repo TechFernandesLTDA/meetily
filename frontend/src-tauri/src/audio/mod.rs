@@ -1,4 +1,5 @@
 // src/audio/mod.rs
+pub mod meeting_files;
 pub mod audio_processing;
 pub mod decoder;
 pub mod encode;

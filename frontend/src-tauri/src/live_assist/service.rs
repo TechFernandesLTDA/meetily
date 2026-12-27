@@ -15,7 +15,7 @@ use crate::database::repositories::setting::SettingsRepository;
 use crate::state::AppState;
 use crate::summary::llm_client::generate_summary;
 use crate::summary::summary_engine::models::faithful_temperature;
-use crate::summary::summary_engine::{generate_with_builtin, GenerateOptions};
+use crate::summary::summary_engine::{generate_with_builtin, is_downloaded, GenerateOptions};
 use crate::summary::LLMProvider;
 
 use super::context::{
@@ -41,7 +41,7 @@ use super::usage::{
     ECONOMY_GROUP_GAP, ECONOMY_MAX_RECENT_CHARS, ECONOMY_QUESTION_GAP,
 };
 use super::stream::{stream_ollama_chat, unload_ollama_model, StreamError, StreamLimits};
-use super::target::{resolve_target, LlmTarget, SummaryHint};
+use super::target::{ollama_target, resolve_target, LlmTarget, SummaryHint};
 use super::trigger::{classify_segment, PauseWatch, TriggerKind, PAUSE_THRESHOLD};
 use super::window::{TranscriptPiece, TranscriptWindow};
 use crate::assist_plus::{self, FeatureToggles};
@@ -738,7 +738,7 @@ fn begin_job<R: Runtime>(
     if guard.window.is_empty() {
         return None;
     }
-    let target = match resolve_target(hint, &guard.settings.model) {
+    let target = match usable_target(app, hint, &guard.settings.model) {
         Ok(target) => target,
         Err(error) => {
             warn!("Live assist provider was not recognized");
@@ -1207,9 +1207,18 @@ fn pool_of<R: Runtime>(app: &AppHandle<R>) -> Result<SqlitePool, String> {
 
 const NO_SESSION: &str = "Comece uma gravação com a ajuda ao vivo ligada para usar isto.";
 
-async fn resolve_live_target(pool: &SqlitePool, state: &Mutex<SessionState>) -> Result<LlmTarget, String> {
+/// The model of the live help. The built-in one may be chosen and not downloaded: someone who
+/// uses Ollama keeps using it.
+fn usable_target<R: Runtime>(app: &AppHandle<R>, hint: &SummaryHint, live_model: &str) -> Result<LlmTarget, String> {
+    let target = resolve_target(hint, live_model)?;
+    let missing = target.provider == LLMProvider::BuiltInAI
+        && !app.path().app_data_dir().is_ok_and(|data| is_downloaded(&data, &target.model));
+    Ok(if missing { ollama_target(hint, live_model) } else { target })
+}
+
+async fn resolve_live_target<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, state: &Mutex<SessionState>) -> Result<LlmTarget, String> {
     let model = state.lock().map_err(|_| NO_SESSION.to_string())?.settings.model.clone();
-    resolve_target(&load_hint(pool).await, &model).map_err(|_| "Não foi possível usar o provedor de IA configurado.".to_string())
+    usable_target(app, &load_hint(pool).await, &model).map_err(|_| "Não foi possível usar o provedor de IA configurado.".to_string())
 }
 
 /// One model call the owner asked for. Plain text answer, long timeout.
@@ -1273,7 +1282,7 @@ pub(crate) async fn run_recap<R: Runtime>(app: &AppHandle<R>, minutes: u32) -> R
     let (state, cancel) = current_session().ok_or_else(|| NO_SESSION.to_string())?;
     let pool = pool_of(app)?;
     let minutes = clamp_minutes(minutes);
-    let target = resolve_live_target(&pool, &state).await?;
+    let target = resolve_live_target(app, &pool, &state).await?;
     let prompt = {
         let guard = state.lock().map_err(|_| NO_SESSION.to_string())?;
         if !guard.settings.enabled {
@@ -1316,7 +1325,7 @@ async fn suggest_answer_inner<R: Runtime>(
     if question.is_empty() {
         return Err("Não há pergunta para responder.".to_string());
     }
-    let target = resolve_live_target(pool, state).await?;
+    let target = resolve_live_target(app, pool, state).await?;
     let prompt = {
         let guard = state.lock().map_err(|_| NO_SESSION.to_string())?;
         if !guard.settings.enabled {

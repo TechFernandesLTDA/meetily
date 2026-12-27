@@ -73,14 +73,18 @@ async fn store_secret(vault: Option<&Vault>, name: &str, value: &str) -> bool {
     }
 }
 
+/// The vault did not answer when the key of the user's server was read, so the screen shows an
+/// empty field. Saving that screen must not erase a key the user never saw.
+static CUSTOM_KEY_UNREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 async fn load_secret(vault: Option<&Vault>, name: &str) -> Option<String> {
-    match vault?.get(name).await {
-        Ok(value) => value,
-        Err(error) => {
-            log::warn!("Key '{name}' could not be read: {error}");
-            None
-        }
-    }
+    read_secret(vault, name).await.unwrap_or_default()
+}
+
+/// `Err` when there is a vault and it did not answer: the key may exist.
+async fn read_secret(vault: Option<&Vault>, name: &str) -> Result<Option<String>, crate::secrets::VaultError> {
+    let Some(vault) = vault else { return Ok(None) };
+    vault.get(name).await.inspect_err(|error| log::warn!("Key '{name}' could not be read: {error}"))
 }
 
 /// Fails only when the vault answers and still keeps the key. A computer without a vault
@@ -373,6 +377,23 @@ impl SettingsRepository {
     pub async fn get_custom_openai_config(
         pool: &SqlitePool,
     ) -> std::result::Result<Option<CustomOpenAIConfig>, sqlx::Error> {
+        Ok(Self::read_custom_openai_config(pool, crate::secrets::vault()).await?.0)
+    }
+
+    /// The same, for the settings screen: remembers whether the key it shows was really read.
+    pub async fn get_custom_openai_config_to_edit(
+        pool: &SqlitePool,
+    ) -> std::result::Result<Option<CustomOpenAIConfig>, sqlx::Error> {
+        let (config, unread) = Self::read_custom_openai_config(pool, crate::secrets::vault()).await?;
+        CUSTOM_KEY_UNREAD.store(unread, std::sync::atomic::Ordering::SeqCst);
+        Ok(config)
+    }
+
+    /// The second value is true when there may be a key that the vault did not hand over.
+    async fn read_custom_openai_config(
+        pool: &SqlitePool,
+        vault: Option<&Vault>,
+    ) -> std::result::Result<(Option<CustomOpenAIConfig>, bool), sqlx::Error> {
         use sqlx::Row;
 
         let row = sqlx::query(
@@ -396,16 +417,19 @@ impl SettingsRepository {
                         .map_err(|e| sqlx::Error::Protocol(
                             format!("Invalid JSON in customOpenAIConfig: {}", e).into()
                         ))?;
+                    let mut unread = false;
                     if config.api_key.as_deref().unwrap_or_default().is_empty() {
-                        config.api_key = load_secret(crate::secrets::vault(), CUSTOM_OPENAI_SECRET).await;
+                        let read = read_secret(vault, CUSTOM_OPENAI_SECRET).await;
+                        unread = read.is_err();
+                        config.api_key = read.unwrap_or_default();
                     }
 
-                    Ok(Some(config))
+                    Ok((Some(config), unread))
                 } else {
-                    Ok(None)
+                    Ok((None, false))
                 }
             }
-            None => Ok(None),
+            None => Ok((None, false)),
         }
     }
 
@@ -443,14 +467,31 @@ impl SettingsRepository {
         pool: &SqlitePool,
         config: &CustomOpenAIConfig,
     ) -> std::result::Result<(), sqlx::Error> {
+        let unread = CUSTOM_KEY_UNREAD.load(std::sync::atomic::Ordering::SeqCst);
+        Self::save_custom_openai_config_in(pool, crate::secrets::vault(), config, unread).await?;
+        if config.api_key.as_deref().is_some_and(|key| !key.is_empty()) {
+            CUSTOM_KEY_UNREAD.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    /// `unread`: the user edited a screen that could not show the saved key.
+    async fn save_custom_openai_config_in(
+        pool: &SqlitePool,
+        vault: Option<&Vault>,
+        config: &CustomOpenAIConfig,
+        unread: bool,
+    ) -> std::result::Result<(), sqlx::Error> {
         let _guard = KEYS.lock().await;
-        let vault = crate::secrets::vault();
         let mut stored = config.clone();
         match config.api_key.as_deref().filter(|key| !key.is_empty()) {
             Some(key) => {
                 if store_secret(vault, CUSTOM_OPENAI_SECRET, key).await {
                     stored.api_key = None;
                 }
+            }
+            None if unread => {
+                log::warn!("The key of the custom server was kept: it could not be read before");
             }
             // The user cleared the field: a server may need no key.
             None => forget_secret(vault, CUSTOM_OPENAI_SECRET).await?,
@@ -550,6 +591,33 @@ mod tests {
         );
         SettingsRepository::save_api_key_in(&pool, Some(&vault), "claude", "outra-chave").await.unwrap();
         assert_eq!(column(&pool, "settings", "anthropicApiKey").await.as_deref(), Some("outra-chave"));
+    }
+
+    #[tokio::test]
+    async fn a_key_the_screen_could_not_read_survives_a_save() {
+        let (_folder, pool) = database().await;
+        let vault = testing::memory();
+        let mut config = CustomOpenAIConfig {
+            endpoint: "http://localhost:8000/v1".into(),
+            api_key: Some("do-usuario".into()),
+            model: "meu-modelo".into(),
+            max_tokens: None,
+            temperature: None,
+            top_p: None,
+        };
+        SettingsRepository::save_custom_openai_config_in(&pool, Some(&vault), &config, false).await.unwrap();
+
+        let (shown, unread) = SettingsRepository::read_custom_openai_config(&pool, Some(&testing::broken())).await.unwrap();
+        assert!(unread && shown.unwrap().api_key.is_none());
+        config.api_key = None;
+        SettingsRepository::save_custom_openai_config_in(&pool, Some(&vault), &config, true).await.unwrap();
+        let (shown, unread) = SettingsRepository::read_custom_openai_config(&pool, Some(&vault)).await.unwrap();
+        assert!(!unread);
+        assert_eq!(shown.unwrap().api_key.as_deref(), Some("do-usuario"));
+
+        // Shown and then cleared by the user: that one goes.
+        SettingsRepository::save_custom_openai_config_in(&pool, Some(&vault), &config, false).await.unwrap();
+        assert_eq!(vault.get(CUSTOM_OPENAI_SECRET).await.unwrap(), None);
     }
 
     #[tokio::test]

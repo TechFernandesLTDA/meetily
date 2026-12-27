@@ -23,7 +23,8 @@ pub const DIRECTION_UNASSIGNED: &str = "unassigned";
 const MAX_TASKS: usize = 25;
 const MAX_TEXT_CHARS: usize = 240;
 const MAX_OWNER_CHARS: usize = 60;
-const MAX_DUE_CHARS: usize = 40;
+// O piloto automático acrescenta a data (" (24/11/2026)") a um prazo de até 40 letras.
+const MAX_DUE_CHARS: usize = 60;
 const MAX_EVIDENCE_CHARS: usize = 200;
 const MIN_TRANSCRIPT_WORDS: usize = 40;
 const LLM_TIMEOUT: Duration = Duration::from_secs(240);
@@ -86,7 +87,7 @@ pub struct TaskPatch {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskGeneration {
-    /// model | autopilot | rules | empty
+    /// model | partial | autopilot | rules | empty
     pub origin: String,
     pub added: usize,
     pub leaves_machine: bool,
@@ -304,6 +305,15 @@ pub fn resolve_due(text: &str, base: NaiveDate) -> Option<NaiveDate> {
     if words.contains(&"hoje") {
         return Some(base);
     }
+    if has("mes que vem") || has("proximo mes") {
+        let next = base.checked_add_months(chrono::Months::new(1))?;
+        if has("fim do") || has("final do") {
+            return Some(last_day_of_month(next));
+        }
+        // "Dia 10 do mês que vem"; sem o dia, não dá para saber a data.
+        let day = words.windows(2).find(|pair| pair[0] == "dia").and_then(|pair| pair[1].trim_end_matches(['o', 'º']).parse::<u32>().ok())?;
+        return NaiveDate::from_ymd_opt(next.year(), next.month(), day);
+    }
     if let Some(date) = day_of_month(&words, base) {
         return Some(date);
     }
@@ -410,8 +420,10 @@ const RETRY_SUFFIX: &str = "\n\nA resposta anterior não era JSON válido. Respo
 /// Junta o que cada parte da reunião trouxe. A mesma tarefa em duas partes é uma só, e
 /// vale o último prazo combinado.
 fn merge_tasks(all: &mut Vec<NewTask>, part: Vec<NewTask>) {
+    // Só contra as partes anteriores: numa mesma resposta, o modelo já separou as tarefas.
+    let before = all.len();
     for task in part {
-        let known = all.iter().position(|known| {
+        let known = all[..before].iter().position(|known| {
             let same_owner = known.owner.is_none() || task.owner.is_none() || known.owner.as_deref().map(fold) == task.owner.as_deref().map(fold);
             same_owner && crate::transcript_parts::same_item(&known.text, &task.text)
         });
@@ -727,7 +739,7 @@ async fn generate<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
                 .map(|person| person.name)
                 .collect();
             let parts = crate::transcript_parts::split(&transcript, crate::transcript_parts::PART_CHARS);
-            let mut answered = false;
+            let mut answered = 0;
             'parts: for part in &parts {
                 // O resumo cita a reunião inteira: com ele, toda parte repetiria as mesmas tarefas.
                 let summary = summary.as_deref().filter(|_| parts.len() == 1);
@@ -740,7 +752,7 @@ async fn generate<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
                             match parse_tasks(&raw, &mine, base) {
                                 Ok(parsed) => {
                                     merge_tasks(&mut tasks, parsed);
-                                    answered = true;
+                                    answered += 1;
                                     break;
                                 }
                                 // Só o motivo vai para o log, nunca o texto do modelo.
@@ -758,8 +770,15 @@ async fn generate<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
                     }
                 }
             }
-            if answered {
+            if answered == parts.len() {
                 origin = "model";
+            } else if answered > 0 {
+                // Uma lista pela metade não pode tomar o lugar de uma inteira sem avisar.
+                let has_list = !list(pool, Some(meeting_id)).await.map_err(db_error)?.is_empty();
+                if has_list {
+                    return Err("Uma parte da reunião não pôde ser lida. A lista de antes foi mantida; tente de novo.".to_string());
+                }
+                origin = "partial";
             } else if let Some(summary) = summary.as_deref() {
                 tasks = tasks_from_rules(summary, &mine, base);
                 origin = if tasks.is_empty() { "empty" } else { "rules" };
@@ -902,6 +921,11 @@ mod tests {
         assert_eq!(resolve_due("dia 31", base), Some(day(2026, 12, 31)));
         assert_eq!(resolve_due("dia 1º", base), Some(day(2026, 12, 1)));
         assert_eq!(resolve_due("dia 5 de janeiro", base), Some(day(2027, 1, 5)));
+        let early = day(2026, 11, 5);
+        assert_eq!(resolve_due("dia 10 do mês que vem", early), Some(day(2026, 12, 10)));
+        assert_eq!(resolve_due("fim do próximo mês", early), Some(day(2026, 12, 31)));
+        assert_eq!(resolve_due("mês que vem", early), None);
+        assert_eq!(resolve_due("dia 10", early), Some(day(2026, 11, 10)));
         assert_eq!(resolve_due("20 de março de 2028", base), Some(day(2028, 3, 20)));
         assert_eq!(resolve_due("em 3 dias", base), Some(day(2026, 11, 30)));
         assert_eq!(resolve_due("daqui a duas semanas", base), Some(day(2026, 12, 11)));

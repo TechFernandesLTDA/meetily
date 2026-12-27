@@ -8,33 +8,18 @@ import { toast } from 'sonner';
 const cards = [
   {
     title: 'Relatar um erro ou sugerir um recurso',
-    description: 'Relate um erro ou sugira um recurso no GitHub. Seu feedback ajuda a melhorar o Meetily.',
-    links: [{ label: 'Abrir issues no GitHub', url: 'https://github.com/Zackriya-Solutions/meetily/issues/new/choose' }],
+    description: 'Fale com a Tech Fernandes. Não envie trechos de reuniões nem chaves.',
+    links: [{ label: 'Falar com a Tech Fernandes', url: 'https://techfernandes.com.br/contato/' }],
   },
   {
-    title: 'Entre no nosso Discord',
-    description: 'Tire dúvidas, peça ajuda e troque ideias com quem usa e desenvolve o Meetily.',
-    links: [{ label: 'Entrar no servidor', url: 'https://discord.gg/crRymMQBFH' }],
+    title: 'Página do app',
+    description: 'Downloads, instalação e o que cada versão trouxe.',
+    links: [{ label: 'Abrir a página', url: 'https://techfernandes.com.br/meetily-live-plus/' }],
   },
   {
-    title: 'Siga nas redes sociais',
-    description: 'Siga o Meetily para ver novidades do produto e conversar com a comunidade.',
-    links: [
-      { label: 'X', url: 'https://x.com/meetilyai/', icon: 'x' },
-      { label: 'Reddit', url: 'https://www.reddit.com/r/meetily/', icon: 'reddit' },
-      { label: 'LinkedIn', url: 'https://www.linkedin.com/company/106363062/', icon: 'linkedin' },
-      { label: 'YouTube', url: 'https://www.youtube.com/@meetily', icon: 'youtube' },
-    ],
-  },
-  {
-    title: 'Avaliando o Meetily para a sua equipe?',
-    description: 'Conheça as opções de implantação e suporte para usar o Meetily em toda a organização.',
-    links: [{ label: 'Ver opções para equipes', url: 'https://meetily.ai/enterprise?utm_source=open-source' }],
-  },
-  {
-    title: 'Precisa de mais do Meetily?',
-    description: 'Tenha identificação de participantes, detecção automática de reuniões e acesso por API, CLI e MCP com o Meetily PRO.',
-    links: [{ label: 'Conhecer o PRO', url: 'https://meetily.ai/pro?utm_source=open-source' }],
+    title: 'O Meetily original',
+    description: 'Este app é uma versão modificada do Meetily, da Zackriya Solutions. O projeto original não responde pelo Meetily Live Plus.',
+    links: [{ label: 'Ver o projeto no GitHub', url: 'https://github.com/Zackriya-Solutions/meetily' }],
   },
 ];
 

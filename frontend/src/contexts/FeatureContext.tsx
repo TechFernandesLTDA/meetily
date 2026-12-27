@@ -17,7 +17,8 @@ export interface FeatureToggles {
 }
 
 export const DEFAULT_TOGGLES: FeatureToggles = {
-  internetSearch: true,
+  // Manda nomes ditos na reunião para a internet: só liga por escolha da pessoa.
+  internetSearch: false,
   autoTasks: true,
   meetingMemory: true,
   calendarPrep: true,
@@ -40,12 +41,16 @@ const FeatureContext = createContext<FeatureContextValue | undefined>(undefined)
 export function FeatureProvider({ children }: { children: React.ReactNode }) {
   const [toggles, setToggles] = useState<FeatureToggles>(DEFAULT_TOGGLES);
   const [loaded, setLoaded] = useState(false);
+  /** Sem ler o que está salvo, salvar trocaria as escolhas da pessoa pelos padrões. */
+  const [readable, setReadable] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     invoke<FeatureToggles>('get_feature_toggles')
       .then((loadedToggles) => {
-        if (!cancelled && loadedToggles) setToggles({ ...DEFAULT_TOGGLES, ...loadedToggles });
+        if (cancelled || !loadedToggles) return;
+        setToggles({ ...DEFAULT_TOGGLES, ...loadedToggles });
+        setReadable(true);
       })
       .catch((error) => console.error('Falha ao carregar os recursos', error))
       .finally(() => {
@@ -57,16 +62,19 @@ export function FeatureProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setToggle = useCallback(async (patch: Partial<FeatureToggles>) => {
-    const next = { ...toggles, ...patch };
+    // A primeira leitura pode ter falhado: lê agora, em vez de deixar os recursos travados.
+    const known = readable ? toggles : { ...DEFAULT_TOGGLES, ...(await invoke<FeatureToggles>('get_feature_toggles')) };
+    const next = { ...known, ...patch };
     setToggles(next);
     try {
       const saved = await invoke<FeatureToggles>('save_feature_toggles', { toggles: next });
       setToggles(saved);
+      setReadable(true);
     } catch (error) {
-      setToggles(toggles);
+      setToggles(known);
       throw error;
     }
-  }, [toggles]);
+  }, [toggles, readable]);
 
   return (
     <FeatureContext.Provider value={{ toggles, loaded, setToggle }}>
