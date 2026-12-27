@@ -1,131 +1,49 @@
-# Meetily Privacy Policy
+# Política de privacidade do Meetily Live Plus
 
-*Last updated: [Current Date]*
+*Versão de 26 de dezembro de 2026. Descreve a versão 1.8.3 do aplicativo.*
 
-## Our Privacy-First Commitment
+O Meetily Live Plus é um aplicativo da Tech Fernandes (R L Fernandes LTDA, CNPJ 57.285.516/0001-47, Curitiba/PR). É uma versão modificada do [Meetily](https://github.com/Zackriya-Solutions/meetily), da Zackriya Solutions, e não é a versão oficial. A Zackriya Solutions não recebe dados deste aplicativo nem responde por ele.
 
-Meetily is built on the principle that your meeting data should remain private and under your control. This privacy policy explains how we handle data in our open-source meeting assistant.
+**Em resumo:** áudio, transcrições e resumos ficam no seu computador. O texto só sai dele se você escolher uma IA na nuvem ou ligar um recurso que usa a internet. O aplicativo não coleta dados de uso.
 
-## Data Processing Philosophy
+## O que fica no seu computador
 
-### Local-First Processing
-- **Meeting transcription**: Processed entirely on your device using local Whisper models
-- **Audio recordings**: Never transmitted to external servers
-- **Meeting content**: Remains on your infrastructure
-- **AI summaries**: Generated locally or through your chosen LLM provider
+- Gravações de áudio, transcrições, resumos, tarefas, clientes, participantes e vozes salvas.
+- As suas configurações e o glossário.
+- As chaves de API, no banco local do aplicativo, sem criptografia própria. Quem tiver acesso à sua conta no computador consegue lê-las.
 
-Official builds may fetch seasonal assets from meetily.ai.
+A transcrição é sempre feita no computador: **o áudio nunca é enviado**. O aplicativo não criptografa o banco nem os arquivos de áudio; eles contam com a proteção do seu sistema, como o FileVault ou o BitLocker.
 
-### Your Data Ownership
-- You own all meeting data, transcripts, and recordings
-- Data is stored locally on your device
-- No vendor lock-in - export your data anytime
-- Complete control over data retention and deletion
+## O que usa a internet
 
-## Usage Analytics
+| Quando | Para onde | O que vai |
+|---|---|---|
+| Ao baixar um modelo de IA | Hugging Face ou GitHub | O pedido do arquivo. Nenhum dado de reunião. |
+| Ao abrir o aplicativo e de tempos em tempos | GitHub | A consulta por versão nova. Nenhum dado de reunião. |
+| Se você escolher uma IA na nuvem para o resumo | Anthropic, OpenAI, OpenRouter, Groq ou o servidor que você configurar | O texto da transcrição, as suas perguntas e instruções. Essa escolha vale também para a ajuda ao vivo, as tarefas, a classificação e as perguntas às reuniões. |
+| Se você ligar a pesquisa na internet da ajuda ao vivo (vem desligada) | Wikipédia e DuckDuckGo | Termos ditos na reunião que o aplicativo não conhece: siglas, expressões entre aspas e **nomes próprios**, um por vez, sem o resto da conversa. |
+| Se você testar a conexão com o Jev (vem desligada) | TypeSafe AI ou o servidor que você configurar | A sua chave e uma pergunta de teste. Nenhum recurso desta versão envia dados de reunião a ele. |
 
-### What We Collect
-Usage analytics is optional and off by default. When you choose to enable it, Meetily collects minimal, anonymized usage data:
+Como em qualquer acesso à internet, esses serviços veem o seu endereço de rede. Cada um segue a própria política de privacidade.
 
-**Application Usage:**
-- Feature usage patterns (which tools you use most)
-- Session duration and frequency
-- Performance metrics (transcription success rates, error frequencies)
-- UI interaction patterns (button clicks, navigation flows)
+O Ollama e a IA do próprio aplicativo rodam no seu computador, a menos que você aponte o Ollama para outro endereço.
 
-**Technical Metrics:**
-- Application version and platform information
-- Error logs and crash reports (anonymized)
-- Performance benchmarks (processing times, resource usage)
+## Dados de uso
 
-### What We DON'T Collect
-We never collect:
-- ❌ Meeting content, transcripts, or recordings
-- ❌ Personal information or identifiable data
-- ❌ File names, meeting titles, or metadata
-- ❌ Audio data or voice patterns
-- ❌ Participant names or contact information
-- ❌ LLM conversations or AI-generated content
+O Meetily Live Plus **não tem telemetria**: não registra o que você faz, não identifica você e não envia relatórios de erro. A opção de dados de uso que aparece nas Configurações veio do Meetily original e não tem efeito. O registro técnico fica num arquivo no seu computador.
 
-### Why We Collect This Data
-When enabled, analytics helps us with:
-- **Product Quality**: Identifying and fixing bugs that impact user experience
-- **Performance Optimization**: Understanding resource usage and system bottlenecks
-- **Security**: Detecting potential security issues and vulnerabilities
-- **Feature Development**: Making data-driven decisions about new features
-- **Open Source Sustainability**: Ensuring the project meets user needs effectively
+## Outras pessoas na reunião
 
-### Analytics Implementation
-- **Provider**: PostHog (privacy-focused analytics platform)
-- **Default**: Off by default; analytics starts only after you enable it in settings
-- **Anonymization**: All data linked to generated user IDs only - no personal identification
-- **Data retention**: 12 months maximum, then automatically deleted
-- **Encryption**: All data encrypted in transit using industry-standard protocols
-- **Location**: Data processed in accordance with PostHog's privacy policy
-- **Access Control**: Strictly limited to core development team members
+O aplicativo grava e transcreve a voz de quem participa. Avisar as pessoas e ter o acordo delas, quando a lei pedir, cabe a quem grava. As vozes salvas servem para reconhecer quem fala e ficam só no seu computador. Dá para desligar esse recurso, mas esta versão não tem um botão para apagar as vozes já salvas: elas saem junto com a pasta de dados.
 
-## Third-Party Services
+## Como apagar os seus dados
 
-### LLM Providers (Optional)
-If you choose to use external LLM providers:
-- **Anthropic Claude**: Subject to Anthropic's privacy policy
-- **Groq**: Subject to Groq's privacy policy
-- **Local Ollama**: Processed entirely on your device
+Você pode apagar uma reunião na própria lista. Para apagar tudo, feche o aplicativo e apague a pasta de dados e a de gravações, que aparecem em Configurações. Desinstalar o aplicativo não apaga essas pastas.
 
-### Analytics Service (Optional)
-- **PostHog**: Used for usage analytics when enabled
-- **Data**: Only anonymized usage patterns, no meeting content
-- **Control**: Completely optional, off by default, and user-controlled
+## Os seus direitos e contato
 
+A Tech Fernandes não tem acesso ao que fica no seu computador e, por isso, não consegue ver, corrigir nem apagar as suas reuniões. Para dúvidas, ou para exercer os direitos da LGPD sobre outros dados, escreva para privacidade@techfernandes.com.br. A [política geral da Tech Fernandes](https://techfernandes.com.br/privacidade/) vale para o site e para as compras.
 
+## Mudanças
 
-## Your Privacy Rights
-
-### Data Control
-- **Access**: View all data stored locally on your device
-- **Export**: Export your data in standard formats
-- **Delete**: Remove all data from your device
-
-
-### Analytics Transparency
-- **Open source**: Full analytics implementation available for review in our source code
-- **Opt-in**: New and existing installs have analytics disabled until you turn it on
-- **Questions**: Contact us for any analytics-related concerns
-
-## Data Security
-
-### Local Security
-- Data encrypted at rest using your device's security features
-- No transmission of sensitive meeting data
-- Standard file system permissions protect your data
-
-### Open Source Transparency
-- Full source code available for security review
-- Community-audited privacy implementations
-- No hidden data collection or tracking
-
-## Changes to This Policy
-
-We will notify users of any material changes to this privacy policy through:
-- Updates to this document in our GitHub repository
-- Release notes for application updates
-- In-app notifications for significant privacy changes
-
-## Contact Us
-
-For privacy-related questions or concerns:
-- **GitHub Issues**: [Create an issue](https://github.com/Zackriya-Solutions/meeting-minutes/issues)
-- **Email**: [Contact form](https://www.zackriya.com/service-interest-form/)
-- **Community**: [Discord](https://discord.gg/crRymMQBFH)
-
-## Open Source Commitment
-
-As an open-source project under MIT license, you can:
-- Review our complete privacy implementation
-- Modify data handling to meet your requirements
-- Deploy entirely on your own infrastructure
-- Contribute to privacy improvements
-
----
-
-*This privacy policy applies to Meetily v0.0.5 and later versions. For enterprise deployments, additional privacy controls may be available.*
+O histórico deste documento é público, no [repositório do aplicativo](https://github.com/renanlocatizfernandes/meetily/commits/main/PRIVACY_POLICY.md). Mudanças importantes aparecem nas notas da versão.
