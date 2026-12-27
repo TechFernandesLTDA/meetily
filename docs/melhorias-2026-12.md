@@ -90,6 +90,8 @@ Duas revisões independentes do código da versão, antes de publicar. Não cont
 
 Piloto do app medido de novo durante as correções, com 9 reuniões inventadas novas: 16 de 16 tarefas com o dono certo nas 4 curtas e 15 de 20 nas 5 longas. Entre as encontradas, 3 datas de 31 saíram diferentes do gabarito, uma delas discutível ("até dia 18", dito no dia 18). Nenhum responsável trocado no e-mail, mas 2 dos 9 vieram assinados "Você"; agora a assinatura usa o nome das Configurações, ou fica em branco. Não investiguei se as tarefas que faltaram nas longas foram omitidas pela IA ou perdidas depois.
 
+Piloto medido outra vez no código corrigido, com 5 reuniões novas: 10 de 12 tarefas com o dono certo nas 3 curtas e 7 de 8 nas 2 longas. Um e-mail trouxe o responsável errado, porque a própria lista de tarefas já estava errada. Somando as 14 reuniões desta revisão: 26 de 28 nas curtas e 22 de 28 nas longas.
+
 ## Hipóteses que a medição derrubou
 
 - **"O que vale para o turbo vale para os outros."** Errado duas vezes: a busca em feixe com 1 candidato piorou o *small*, e a de 5 não ajuda o *medium*. Agora o ajuste é por modelo, e o resumo direto só vale no modelo medido.
