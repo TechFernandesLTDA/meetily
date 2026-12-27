@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import Image from 'next/image';
 import { UpdateDialog } from "./UpdateDialog";
+import { PrivacyPolicyLink } from "./PrivacyPolicyLink";
 import { updateService, UpdateInfo } from '@/services/updateService';
 import { Button } from './ui/button';
 import { Loader2, CheckCircle2 } from 'lucide-react';
@@ -131,7 +132,7 @@ export function About() {
                     , projeto de código aberto da Zackriya Solutions.
                 </p>
             </div>
-            <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso.</p>
+            <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso. <PrivacyPolicyLink /></p>
 
             {/* Update Dialog */}
             <UpdateDialog

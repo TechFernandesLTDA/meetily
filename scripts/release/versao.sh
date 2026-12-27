@@ -24,7 +24,6 @@ trocas = [
     ("frontend/src-tauri/Cargo.toml", f'\nversion = "{atual}"', f'\nversion = "{nova}"'),
     ("frontend/src/components/About.tsx", f"'{atual}'", f"'{nova}'"),
     ("frontend/src/components/AnalyticsProvider.tsx", f"'{atual}'", f"'{nova}'"),
-    ("frontend/src/components/AnalyticsConsentSwitch.tsx", f"'{atual}'", f"'{nova}'"),
 ]
 # Confere todos os arquivos antes de gravar o primeiro: um erro não deixa a
 # versão trocada pela metade.

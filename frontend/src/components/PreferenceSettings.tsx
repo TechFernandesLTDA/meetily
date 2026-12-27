@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core"
 import Analytics from "@/lib/analytics"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { ThemeSwitch } from "@/components/Shell/ThemeSwitch"
+import { PrivacyPolicyLink } from "./PrivacyPolicyLink"
 
 export function PreferenceSettings() {
   const {
@@ -211,7 +212,7 @@ export function PreferenceSettings() {
       </div>
 
       <p className="px-1 text-[13px] text-muted-foreground">
-        O Meetily Live Plus não coleta dados de uso.
+        O Meetily Live Plus não coleta dados de uso. <PrivacyPolicyLink />
       </p>
     </div>
   )

@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import React, { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -90,14 +91,13 @@ export function SetupOverviewStep() {
             Vamos lá
           </Button>
           <div className="text-center">
-            <a
-              href="https://github.com/Zackriya-Solutions/meeting-minutes"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => void invoke('open_external_url', { url: 'https://techfernandes.com.br/contato/' }).catch(() => undefined)}
               className="text-xs text-muted-foreground hover:underline"
             >
-              Relatar problemas no GitHub
-            </a>
+              Falar com a Tech Fernandes
+            </button>
           </div>
         </div>
       </div>
