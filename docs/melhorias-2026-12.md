@@ -96,9 +96,9 @@ Pedido: 1.000. O total é o que mudou e tem prova; esta passada não achou 1.000
 | Aviso do verificador do Rust corrigido em código que continua no app | 104 | `cargo clippy`: de 195 para 71 avisos, contando os que saíram com código apagado |
 | Função, tipo ou exportação sem uso | 86 | compila no Mac, no Windows e no Linux |
 | Arquivo sem uso | 47 | mesma compilação; cerca de 9.800 linhas de código a menos |
-| Pacote instalado sem uso | 29 | compila e abre no Mac |
+| Pacote instalado sem uso | 29 | compila no Mac, no Windows e no Linux; abre no Mac |
 
-Limites: medido na interface compilada com dados inventados e numa cópia do app aberta no Mac. Os pacotes sem uso saíram depois da compilação no Windows e no Linux, que precisa ser repetida. Falta gravar uma reunião com este ramo. Oito testes saíram junto com o código que eles testavam.
+Limites: medido na interface compilada com dados inventados e numa cópia do app aberta no Mac. Depois da retirada dos pacotes, o núcleo do app foi conferido de novo pelo compilador para Windows e Linux, sem erro; o app não foi aberto nesses dois sistemas. Falta gravar uma reunião com este ramo. Oito testes saíram junto com o código que eles testavam.
 
 ## Defeitos achados na revisão da 1.9.0
 
