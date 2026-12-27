@@ -10,14 +10,6 @@ export interface DeviceInfo {
   architecture: string;
 }
 
-export interface UserSession {
-  session_id: string;
-  user_id: string;
-  start_time: string;
-  last_heartbeat: string;
-  is_active: boolean;
-}
-
 export class Analytics {
   private static initialized = false;
   private static currentUserId: string | null = null;

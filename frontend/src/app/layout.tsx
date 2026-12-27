@@ -321,7 +321,7 @@ export default function RootLayout({
         </AnalyticsProvider>
         </MotionConfig>
 
-        <Toaster position="bottom-center" richColors closeButton theme={resolvedTheme} />
+        <Toaster position="bottom-center" richColors closeButton theme={resolvedTheme} containerAriaLabel="Avisos" toastOptions={{ closeButtonAriaLabel: 'Fechar aviso' }} />
       </body>
     </html>
   )

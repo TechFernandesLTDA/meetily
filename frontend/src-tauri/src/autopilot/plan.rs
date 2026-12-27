@@ -56,7 +56,7 @@ pub fn has_credentials(configured: &Configured) -> bool {
         "custom-openai" => configured
             .custom_endpoint
             .as_deref()
-            .map_or(false, |endpoint| !endpoint.trim().is_empty()),
+            .is_some_and(|endpoint| !endpoint.trim().is_empty()),
         provider if is_local_provider(provider) => true,
         _ => !configured.api_key.trim().is_empty(),
     }

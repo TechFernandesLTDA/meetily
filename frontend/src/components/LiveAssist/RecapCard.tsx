@@ -50,7 +50,7 @@ export function RecapCard({ disabled, paid }: { disabled: boolean; paid: boolean
         </button>
       </div>
       {paid && !result && <p className="mt-1 text-[11px] text-muted-foreground">Usa o provedor na nuvem: gasta tokens a cada pedido.</p>}
-      {error && <p className="mt-2 text-xs text-amber-700">{error}</p>}
+      {error && <p className="mt-2 text-xs text-warning">{error}</p>}
       {result && (
         <div className="mt-2">
           {result.bullets.length === 0 ? (

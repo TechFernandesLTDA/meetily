@@ -1,3 +1,4 @@
+#[cfg(any(test, target_os = "windows"))]
 use std::path::Path;
 use std::sync::OnceLock;
 use log::info;
@@ -140,6 +141,7 @@ impl HardwareProfile {
     /// (large-v3-turbo, public pt-BR speech), and the slowest model still ran 9 times faster
     /// than speech. 3 did not hold up on clips kept out of the choice.
     /// Measurements: `docs/melhorias-2026-12.md`.
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     fn tier_beam_size(tier: PerformanceTier) -> usize {
         match tier {
             PerformanceTier::Ultra => 5,
@@ -226,6 +228,7 @@ impl HardwareProfile {
         Self::has_windows_vulkan_loader(Path::new(r"C:\Windows"))
     }
 
+    #[cfg(any(test, target_os = "windows"))]
     fn has_windows_vulkan_loader(system_root: &Path) -> bool {
         system_root.join("System32").join("vulkan-1.dll").is_file()
     }
@@ -280,27 +283,6 @@ impl HardwareProfile {
         }
     }
 
-    /// Get recommended chunk duration in milliseconds based on performance tier
-    pub fn get_recommended_chunk_duration_ms(&self) -> u32 {
-        match self.performance_tier {
-            PerformanceTier::Ultra => 25000,   // 25 seconds for maximum accuracy
-            PerformanceTier::High => 20000,    // 20 seconds for high quality
-            PerformanceTier::Medium => 15000,  // 15 seconds for balance
-            PerformanceTier::Low => 10000,     // 10 seconds for responsiveness
-        }
-    }
-
-    /// Check if hardware can handle real-time processing of given sample rate
-    pub fn can_handle_realtime(&self, sample_rate: u32, channels: u16) -> bool {
-        let data_rate = sample_rate * channels as u32;
-
-        match self.performance_tier {
-            PerformanceTier::Ultra => data_rate <= 192000, // Up to 192kHz stereo
-            PerformanceTier::High => data_rate <= 96000,   // Up to 96kHz stereo or 192kHz mono
-            PerformanceTier::Medium => data_rate <= 48000, // Up to 48kHz stereo
-            PerformanceTier::Low => data_rate <= 22050,    // Up to 22kHz stereo or 48kHz mono
-        }
-    }
 }
 
 #[cfg(test)]

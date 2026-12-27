@@ -88,7 +88,7 @@ export function MeetilyPlusCard({ currentProvider, onActivate, onKeyChange }: Me
     <section aria-labelledby="meetily-plus-title" className="mb-4 space-y-3 rounded-xl border border-primary/25 bg-primary/5 p-4">
       <div className="space-y-1">
         <h4 id="meetily-plus-title" className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-          <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+          <Sparkles className="h-4 w-4 text-brand" aria-hidden />
           Meetily Plus: IA na nuvem, sem instalar nada
           {active && (
             <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">

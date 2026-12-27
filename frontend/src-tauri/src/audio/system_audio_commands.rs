@@ -104,14 +104,6 @@ pub fn init_system_audio_state() -> SystemAudioDetectorState {
 }
 
 // Event payload types for frontend
-#[derive(serde::Serialize, Clone)]
-pub struct SystemAudioStartedPayload {
-    pub apps: Vec<String>,
-}
-
-#[derive(serde::Serialize, Clone)]
-pub struct SystemAudioStoppedPayload;
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LANGUAGE_OPTIONS } from "@/lib/summary-languages";
 import { useRecentLanguages } from "@/hooks/useRecentLanguages";
@@ -86,13 +87,14 @@ export function LanguagePickerPopover({
       aria-label="Escolher idioma do resumo"
     >
       <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border">
-        <span className="text-muted-foreground/80 text-sm">🔍</span>
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
+          aria-label="Buscar idioma"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar idioma..."
+          placeholder="Buscar idioma…"
           className="flex-1 text-sm text-foreground bg-transparent border-none outline-none placeholder-muted-foreground"
         />
       </div>
@@ -100,7 +102,7 @@ export function LanguagePickerPopover({
       <div className="max-h-80 overflow-y-auto py-1">
         {showRecents && (
           <>
-            <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+            <div className="px-3 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Usados recentemente
             </div>
             {recentsResolved.map((opt) => (
@@ -115,7 +117,7 @@ export function LanguagePickerPopover({
               >
                 <span>
                   {opt.label}{" "}
-                  <span className="text-xs text-muted-foreground/80">({opt.code})</span>
+                  <span className="text-xs text-muted-foreground">({opt.code})</span>
                 </span>
                 {value === opt.code && <span className="text-brand" aria-hidden="true">✓</span>}
               </button>
@@ -136,7 +138,7 @@ export function LanguagePickerPopover({
             <span className="flex flex-col">
               <span>Automático</span>
               {autoSubtitle && (
-                <span className="text-xs font-normal text-muted-foreground/80">{autoSubtitle}</span>
+                <span className="text-xs font-normal text-muted-foreground">{autoSubtitle}</span>
               )}
             </span>
             {value === null && <span className="text-brand" aria-hidden="true">✓</span>}
@@ -144,7 +146,7 @@ export function LanguagePickerPopover({
         )}
 
         {filteredAll.length > 0 && (
-          <div className="px-3 pt-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+          <div className="px-3 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             {mode === "meeting" ? "Outros idiomas" : "Todos os idiomas"}
           </div>
         )}
@@ -161,14 +163,14 @@ export function LanguagePickerPopover({
           >
             <span>
               {opt.label}{" "}
-              <span className="text-xs text-muted-foreground/80">({opt.code})</span>
+              <span className="text-xs text-muted-foreground">({opt.code})</span>
             </span>
             {value === opt.code && <span className="text-brand" aria-hidden="true">✓</span>}
           </button>
         ))}
 
         {hasNoResults && (
-          <div className="px-3 py-2 text-sm text-muted-foreground/80">Nenhum resultado</div>
+          <div className="px-3 py-2 text-sm text-muted-foreground">Nenhum resultado</div>
         )}
       </div>
     </div>

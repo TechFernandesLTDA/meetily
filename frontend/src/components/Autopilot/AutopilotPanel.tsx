@@ -134,7 +134,7 @@ export function AutopilotPanel({
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               {steps.map((key) => (
                 <li key={key} className="flex items-center gap-1">
-                  {result.steps[key] === 'done' ? <Check className="h-3 w-3 text-emerald-600" aria-hidden /> : <span aria-hidden>·</span>}
+                  {result.steps[key] === 'done' ? <Check className="h-3 w-3 text-success" aria-hidden /> : <span aria-hidden>·</span>}
                   {STEP_LABELS[key]}
                   {result.steps[key] === 'failed' && ' (falhou)'}
                 </li>

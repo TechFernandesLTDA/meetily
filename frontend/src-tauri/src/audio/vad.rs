@@ -155,10 +155,10 @@ impl ContinuousVadProcessor {
         
         // Simple moving average filter (basic low-pass)
         let filter_size = (self.sample_rate as f64 / (cutoff_freq * self.sample_rate as f64)) as usize;
-        let filter_size = std::cmp::max(1, std::cmp::min(filter_size, 5)); // Limit filter size
+        let filter_size = filter_size.clamp(1, 5);
         
         for i in 0..samples.len() {
-            let start = if i >= filter_size { i - filter_size } else { 0 };
+            let start = i.saturating_sub(filter_size);
             let end = std::cmp::min(i + filter_size + 1, samples.len());
             let sum: f32 = samples[start..end].iter().sum();
             filtered_samples.push(sum / (end - start) as f32);
@@ -406,7 +406,7 @@ where
         let mut processed = 0;
         let mut last_progress = 0u32;
         let mut chunk_count = 0;
-        let total_chunks = (total_samples + CHUNK_SIZE - 1) / CHUNK_SIZE;
+        let total_chunks = total_samples.div_ceil(CHUNK_SIZE);
 
         for chunk in samples_mono_16k.chunks(CHUNK_SIZE) {
             chunk_count += 1;

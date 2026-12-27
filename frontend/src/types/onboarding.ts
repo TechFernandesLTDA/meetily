@@ -1,5 +1,3 @@
-export type OnboardingStep = 1 | 2 | 3 | 4;
-
 export type PermissionStatus = 'checking' | 'not_determined' | 'authorized' | 'denied';
 
 export interface OnboardingPermissions {

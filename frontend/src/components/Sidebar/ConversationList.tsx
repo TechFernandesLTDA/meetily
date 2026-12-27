@@ -124,7 +124,7 @@ export function ConversationList({
                 aria-hidden="true"
               />
               <span className="truncate">{group.label}</span>
-              <span className="ml-auto tabular-nums text-muted-foreground/80" aria-label={`${group.meetings.length} reuniões`}>
+              <span className="ml-auto tabular-nums text-muted-foreground" aria-label={`${group.meetings.length} reuniões`}>
                 {group.meetings.length}
               </span>
             </button>
@@ -208,7 +208,7 @@ const ConversationRow = React.memo(function ConversationRow({
                   </span>
                 )}
                 {meeting.pinned && (
-                  <span title="Fixada" className="shrink-0 text-muted-foreground/80">
+                  <span title="Fixada" className="shrink-0 text-muted-foreground">
                     <Pin className="h-3 w-3" aria-hidden="true" />
                     <span className="sr-only">Fixada</span>
                   </span>

@@ -30,21 +30,24 @@ export function ProgressIndicator({ current, total, onStepClick }: ProgressIndic
             <React.Fragment key={step}>
               {/* Step Circle */}
               <button
+                type="button"
+                aria-label={`Etapa ${step} de ${total}${isCompleted ? ', concluída' : ''}`}
+                aria-current={isActive ? 'step' : undefined}
                 onClick={() => isClickable && onStepClick(step)}
                 disabled={!isClickable}
-                className={`relative flex items-center justify-center transition-all duration-150 ${
+                className={`relative flex items-center justify-center transition duration-150 ${
                   isCompleted
-                    ? 'w-7 h-7 bg-green-600 rounded-full'
+                    ? 'w-7 h-7 bg-success rounded-full'
                     : isActive
                       ? 'w-8 h-8 bg-primary rounded-full'
                       : 'w-6 h-6 bg-border rounded-full'
                 } ${isClickable ? 'cursor-pointer hover:scale-110 hover:shadow-md' : 'cursor-default'}`}
               >
                 {isCompleted ? (
-                  <Check className="w-4 h-4 text-white" />
+                  <Check className="w-4 h-4 text-background" />
                 ) : (
                   <StepIcon
-                    className={`transition-all duration-150 ${
+                    className={`transition duration-150 ${
                       isActive ? 'w-4 h-4 text-white' : 'w-3 h-3 text-muted-foreground'
                     }`}
                   />
@@ -54,8 +57,8 @@ export function ProgressIndicator({ current, total, onStepClick }: ProgressIndic
               {/* Connector Line */}
               {index < visibleSteps.length - 1 && (
                 <div
-                  className={`h-0.5 w-6 transition-all duration-150 ${
-                    isCompleted ? 'bg-green-600' : 'bg-border'
+                  className={`h-0.5 w-6 transition duration-150 ${
+                    isCompleted ? 'bg-success' : 'bg-border'
                   }`}
                 />
               )}

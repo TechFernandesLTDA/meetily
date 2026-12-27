@@ -30,7 +30,7 @@ export function EmptyStateSummary({
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="flex flex-col items-center justify-center h-full p-8 text-center"
     >
-      <FileQuestion className="w-16 h-16 text-muted-foreground/80 mb-4" />
+      <FileQuestion className="w-16 h-16 text-muted-foreground mb-4" />
       <h3 className="text-lg font-semibold text-foreground mb-2">
         Nenhum resumo gerado ainda
       </h3>
@@ -54,7 +54,7 @@ export function EmptyStateSummary({
                 className="gap-2"
               >
                 <Sparkles className="w-4 h-4" />
-                {isGenerating ? 'Gerando...' : error ? 'Tentar de novo' : 'Gerar resumo'}
+                {isGenerating ? 'Gerando…' : error ? 'Tentar de novo' : 'Gerar resumo'}
               </Button>
             </div>
           </TooltipTrigger>

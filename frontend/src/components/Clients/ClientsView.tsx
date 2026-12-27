@@ -124,7 +124,7 @@ function ClientEditor({ client, creating, others, onClose, onSaved }: EditorProp
             <Label htmlFor="cliente-nome">Nome</Label>
             <Input id="cliente-nome" className="mt-1.5" value={name} onChange={(event) => setName(event.target.value)} autoFocus />
             {merging && (
-              <p className="mt-1.5 text-[13px] text-amber-700 dark:text-amber-400">
+              <p className="mt-1.5 text-[13px] text-warning">
                 Já existe “{trimmed}”. Ao salvar, as reuniões e regras dos dois serão unidas.
               </p>
             )}
@@ -158,7 +158,7 @@ function ClientEditor({ client, creating, others, onClose, onSaved }: EditorProp
           </div>
           <DialogFooter className="gap-2 sm:justify-between">
             {client ? (
-              <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" onClick={remove} disabled={busy}>
+              <Button type="button" variant="ghost" className="text-danger hover:text-danger" onClick={remove} disabled={busy}>
                 Remover da lista
               </Button>
             ) : <span />}
@@ -253,7 +253,7 @@ export function ClientsView() {
                           <div className="flex items-start justify-between gap-2">
                             <span className="min-w-0 truncate text-sm font-medium">{client.name}</span>
                             {client.openTasks > 0 && (
-                              <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-primary">
+                              <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-xs text-brand">
                                 {client.openTasks === 1 ? '1 tarefa aberta' : `${client.openTasks} tarefas abertas`}
                               </span>
                             )}

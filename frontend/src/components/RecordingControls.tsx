@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import Analytics from '@/lib/analytics';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { TranscriptionErrorPayload } from '@/services/transcriptService';
+import { toast } from 'sonner';
 import { errorMessageOf, errorText, translateError } from '@/lib/errorText';
 
 interface RecordingControlsProps {
@@ -83,7 +84,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
         console.log('Tauri is initialized and ready, is_recording result:', result);
       } catch (error) {
         console.error('Tauri initialization error:', error);
-        alert('Não foi possível preparar a gravação. Veja o console para detalhes.');
+        toast.error('Não foi possível preparar a gravação', { description: 'Feche e abra o app de novo.' });
       }
     };
     checkTauri();
@@ -225,7 +226,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       console.log('Recording paused successfully');
     } catch (error) {
       console.error('Failed to pause recording:', error);
-      alert('Não foi possível pausar a gravação. Veja o console para detalhes.');
+      toast.error('Não foi possível pausar a gravação', { description: errorText(error) });
     } finally {
       setIsPausing(false);
     }
@@ -243,7 +244,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       console.log('Recording resumed successfully');
     } catch (error) {
       console.error('Failed to resume recording:', error);
-      alert('Não foi possível retomar a gravação. Veja o console para detalhes.');
+      toast.error('Não foi possível retomar a gravação', { description: errorText(error) });
     } finally {
       setIsResuming(false);
     }
@@ -445,14 +446,14 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                             }}
                             disabled={isPausing || isResuming || isStopping}
                             className={`w-10 h-10 flex items-center justify-center ${isPausing || isResuming || isStopping
-                              ? 'bg-accent border-2 border-border text-muted-foreground/80'
+                              ? 'bg-accent border-2 border-border text-muted-foreground'
                               : 'bg-card border-2 border-border text-muted-foreground hover:border-input hover:bg-muted'
                               } rounded-full transition-colors relative`}
                           >
                             {isPaused ? <Play size={16} /> : <Pause size={16} />}
                             {(isPausing || isResuming) && (
                               <div className="absolute -top-8 text-muted-foreground font-medium text-xs">
-                                {isPausing ? 'Pausando...' : 'Retomando...'}
+                                {isPausing ? 'Pausando…' : 'Retomando…'}
                               </div>
                             )}
                           </button>
@@ -493,7 +494,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                     {barHeights.map((height, index) => (
                       <div
                         key={index}
-                        className={`w-1 rounded-full transition-all duration-150 ${isPaused ? 'bg-warning' : 'bg-recording'
+                        className={`w-1 rounded-full transition-[height,background-color] duration-150 ${isPaused ? 'bg-warning' : 'bg-recording'
                           } ${isRecording && !isPaused ? 'level-bar' : ''}`}
                         style={{
                           height: isRecording && !isPaused ? height : '4px',

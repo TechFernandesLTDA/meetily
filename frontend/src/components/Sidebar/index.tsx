@@ -110,14 +110,14 @@ const Sidebar: React.FC = () => {
   }, [pathname, router]);
 
   const startNewMeeting = useCallback(() => {
-    setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
+    setCurrentMeeting({ id: 'intro-call', title: 'Nova reunião' });
     router.push('/');
   }, [router, setCurrentMeeting]);
 
   const openMeeting = useCallback((meeting: MeetingOrg) => {
     setCurrentMeeting({ id: meeting.id, title: meeting.title });
     const basePath = meeting.id.startsWith('intro-call') ? '/' :
-      meeting.id.includes('-') ? `/meeting-details?id=${meeting.id}` : `/notes/${meeting.id}`;
+      `/meeting-details?id=${meeting.id}`;
     router.push(basePath);
   }, [router, setCurrentMeeting]);
 
@@ -247,7 +247,7 @@ const Sidebar: React.FC = () => {
   }, [isCollapsed]);
 
   // Título da janela = conteúdo atual
-  const windowTitle = isMeetingPage || pathname?.startsWith('/notes/')
+  const windowTitle = isMeetingPage
     ? currentMeeting?.title || 'Reunião'
     : isHomePage ? (isRecording ? 'Gravando' : 'Nova reunião')
     : isAgendaPage ? 'Agenda'

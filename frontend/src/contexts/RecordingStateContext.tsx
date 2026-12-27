@@ -191,7 +191,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           console.log('[RecordingStateContext] Recording starting event');
           setState(prev => prev.status === RecordingStatus.RECORDING
             ? prev
-            : { ...prev, status: RecordingStatus.STARTING, statusMessage: 'Iniciando a gravação...' });
+            : { ...prev, status: RecordingStatus.STARTING, statusMessage: 'Iniciando a gravação…' });
         });
         unsubscribers.push(unlistenStarting);
 
@@ -199,7 +199,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
           if (payload.stage !== 'stopping_audio') return;
           setState(prev => (prev.status === RecordingStatus.RECORDING ||
             (prev.status === RecordingStatus.IDLE && prev.isRecording))
-            ? { ...prev, status: RecordingStatus.STOPPING, statusMessage: 'Parando a gravação...' }
+            ? { ...prev, status: RecordingStatus.STOPPING, statusMessage: 'Parando a gravação…' }
             : prev);
         });
         unsubscribers.push(unlistenShutdown);
@@ -221,7 +221,7 @@ export function RecordingStateProvider({ children }: { children: React.ReactNode
             return {
               ...prev,
               status: newStatus,
-              statusMessage: newStatus === RecordingStatus.STOPPING ? 'Parando a gravação...' : prev.statusMessage,
+              statusMessage: newStatus === RecordingStatus.STOPPING ? 'Parando a gravação…' : prev.statusMessage,
               isRecording: false,
               isPaused: false,
               isActive: false,

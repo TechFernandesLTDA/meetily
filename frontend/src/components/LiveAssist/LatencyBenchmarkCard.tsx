@@ -174,7 +174,7 @@ export function LatencyBenchmarkCard({
                           </td>
                           <td className="px-3 py-2 text-right tabular-nums">{seconds(result.firstTokenMs)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{seconds(result.totalMs)}</td>
-                          <td className={result.ok ? 'px-3 py-2 text-muted-foreground' : 'px-3 py-2 text-destructive'}>
+                          <td className={result.ok ? 'px-3 py-2 text-muted-foreground' : 'px-3 py-2 text-danger'}>
                             {result.ok ? 'OK' : result.error || 'Falhou'}
                           </td>
                           <td className="px-3 py-2 text-right">

@@ -118,10 +118,7 @@ impl SystemAudioCapture {
             .unwrap_or_else(|e| e.into_inner());
 
         // Check if we can enumerate audio devices
-        match cpal::default_host().output_devices() {
-            Ok(_) => true,
-            Err(_) => false,
-        }
+        cpal::default_host().output_devices().is_ok()
     }
 }
 

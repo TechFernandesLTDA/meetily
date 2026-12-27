@@ -6,7 +6,7 @@ authors = ["Sujith S"]
 license = "MIT"
 repository = "https://github.com/Zackriya-Solutions/meeting-minutes"
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.99.1"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -77,7 +77,6 @@ cpal = "0.15.3"
 # hound = "3.5"
 
 # Cli ! shouldn't be required if using as lib
-clap = { version = "4.3", features = ["derive"] }
 
 # Dates
 chrono = { version = "0.4.31", features = ["serde"] }
@@ -116,7 +115,6 @@ reqwest = { version = "0.11", features = ["blocking", "multipart", "json", "stre
 
 # crossbeam
 crossbeam = "0.8.4"
-dashmap = "6.1.0"
 
 # Directories
 dirs = "5.0.1"
@@ -137,7 +135,6 @@ bytes = { version = "1.9.0", features = ["serde"] }
 
 esaxx-rs = "0.1.10"
 symphonia = { version = "0.5.4", features = ["aac", "isomp4", "mp3", "flac", "ogg", "vorbis", "pcm", "wav", "opt-simd"] }
-rand = "0.8.5"
 rayon = "1.10"
 rubato = "0.15.0"
 ringbuf = "0.4.8"
@@ -150,7 +147,6 @@ sqlx = { version = "0.8", features = [ "runtime-tokio", "sqlite", "chrono"] }
 
 # Common Tauri configuration
 tauri = { version = "2.6.2", features = [ "macos-private-api", "protocol-asset", "tray-icon", "image-png"] }
-tauri-plugin-fs = "2.4.0"
 tauri-plugin-dialog = "2.3.0"
 tauri-plugin-store = "2.4.0"
 tauri-plugin-notification = "2.3.1"
@@ -180,13 +176,10 @@ features = ["async-secret-service", "crypto-rust", "tokio"]
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2.6.2", features = ["protocol-asset", "macos-private-api", "tray-icon", "image-png"] }
 once_cell = "1.17.1"
-objc = "0.2.7"
 anyhow = "1.0"
 time = { version = "0.3", features = ["formatting"] }
 reqwest = { version = "0.11", features = ["multipart", "json"] }
-core-graphics = "0.23"
 cidre = { git = "https://github.com/yury/cidre", rev = "a9587fa", features = ["av"] }
-dasp = "0.11.0"
 futures-channel = "0.3.31"
 # sysctl for the memory pressure level (live assist memory guard)
 libc = "0.2"
@@ -224,9 +217,6 @@ libpulse-binding = "2.30.1"
 [dev-dependencies]
 tempfile = "3.3.0"
 infer = "0.15"
-criterion = { version = "0.5.1", features = ["async_tokio"] }
-memory-stats = "1.0"
-strsim = "0.10.0"
 futures = "0.3.31"
 
 [patch.crates-io]

@@ -117,7 +117,7 @@ export const useSidebar = () => {
 };
 
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
-  const [currentMeeting, setCurrentMeeting] = useState<CurrentMeeting | null>({ id: 'intro-call', title: '+ New Call' });
+  const [currentMeeting, setCurrentMeeting] = useState<CurrentMeeting | null>({ id: 'intro-call', title: 'Nova reunião' });
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [organized, setOrganized] = useState<MeetingOrg[] | null>(null);
   const [isLoadingMeetings, setIsLoadingMeetings] = useState(true);
@@ -272,7 +272,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   // Update current meeting when on home page
   useEffect(() => {
     if (pathname === '/') {
-      setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
+      setCurrentMeeting({ id: 'intro-call', title: 'Nova reunião' });
     }
     setSidebarItems(baseItems);
   }, [pathname]);

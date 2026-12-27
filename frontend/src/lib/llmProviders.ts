@@ -1,10 +1,3 @@
-/**
- * Pure helpers for the cloud LLM providers (Anthropic, OpenAI, OpenRouter):
- * model metadata formatting and the optional fallback chain.
- */
-
-export type CloudProvider = 'claude' | 'openai' | 'openrouter';
-
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const REASONING_EFFORTS: { value: ReasoningEffort; label: string }[] = [

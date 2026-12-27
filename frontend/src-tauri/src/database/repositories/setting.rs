@@ -40,7 +40,7 @@ fn summary_key_column(provider: &str) -> std::result::Result<Option<&'static str
         "openrouter" => "openRouterApiKey",
         "meetily-plus" => "meetilyPlusApiKey",
         "builtin-ai" => return Ok(None), // No API key needed
-        _ => return Err(sqlx::Error::Protocol(format!("Invalid provider: {}", provider).into())),
+        _ => return Err(sqlx::Error::Protocol(format!("Invalid provider: {}", provider))),
     }))
 }
 
@@ -53,7 +53,7 @@ fn transcript_key_column(provider: &str) -> std::result::Result<Option<&'static 
         "groq" => "groqApiKey",
         "openai" => "openaiApiKey",
         "parakeet" => return Ok(None), // Parakeet doesn't need an API key
-        _ => return Err(sqlx::Error::Protocol(format!("Invalid provider: {}", provider).into())),
+        _ => return Err(sqlx::Error::Protocol(format!("Invalid provider: {}", provider))),
     }))
 }
 
@@ -415,7 +415,7 @@ impl SettingsRepository {
                     // Parse JSON into CustomOpenAIConfig
                     let mut config: CustomOpenAIConfig = serde_json::from_str(&json)
                         .map_err(|e| sqlx::Error::Protocol(
-                            format!("Invalid JSON in customOpenAIConfig: {}", e).into()
+                            format!("Invalid JSON in customOpenAIConfig: {}", e)
                         ))?;
                     let mut unread = false;
                     if config.api_key.as_deref().unwrap_or_default().is_empty() {
@@ -500,7 +500,7 @@ impl SettingsRepository {
         // Serialize config to JSON
         let config_json = serde_json::to_string(&stored)
             .map_err(|e| sqlx::Error::Protocol(
-                format!("Failed to serialize config to JSON: {}", e).into()
+                format!("Failed to serialize config to JSON: {}", e)
             ))?;
 
         // Upsert into settings table

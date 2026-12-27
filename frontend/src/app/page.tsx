@@ -208,7 +208,7 @@ export default function Home() {
     }
   };
   const elapsedLabel = formatElapsed(recordingState.activeDuration);
-  const hasLiveTitle = recordingState.isRecording && meetingTitle && meetingTitle !== '+ New Call';
+  const hasLiveTitle = recordingState.isRecording && meetingTitle && meetingTitle !== 'Nova reunião';
 
   return (
     <div className="flex h-full flex-col bg-background">
@@ -280,7 +280,7 @@ export default function Home() {
                       panelOpen ? 'bg-brand-soft text-brand' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
                     }`}
                   >
-                    <span className={`h-2 w-2 rounded-full ${liveAssistStatus.busy ? 'bg-amber-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+                    <span className={`h-2 w-2 rounded-full ${liveAssistStatus.busy ? 'bg-warning' : 'bg-success'}`} aria-hidden="true" />
                     Ajuda ao vivo
                   </button>
                 )}

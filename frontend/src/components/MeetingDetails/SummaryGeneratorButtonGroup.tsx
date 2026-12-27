@@ -116,14 +116,14 @@ export function SummaryGeneratorButtonGroup({
           disabled={isModelConfigLoading}
           title={
             isModelConfigLoading
-              ? 'Carregando a configuração do modelo...'
+              ? 'Carregando a configuração do modelo…'
               : 'Gerar resumo de novo'
           }
         >
           {isModelConfigLoading ? (
             <>
               <Loader2 className="animate-spin" size={18} />
-              <span className="hidden @[24rem]:inline">Processando...</span>
+              <span className="hidden @[24rem]:inline">Processando…</span>
             </>
           ) : (
             <>

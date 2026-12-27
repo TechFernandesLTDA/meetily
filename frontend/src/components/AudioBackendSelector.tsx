@@ -99,7 +99,10 @@ export function AudioBackendSelector({
             type="button"
             onMouseEnter={() => setShowTooltip(true)}
             onMouseLeave={() => setShowTooltip(false)}
-            className="text-muted-foreground/80 hover:text-muted-foreground transition-colors"
+            onFocus={() => setShowTooltip(true)}
+            onBlur={() => setShowTooltip(false)}
+            aria-label="Sobre os métodos de captura"
+            className="relative text-muted-foreground transition-colors before:absolute before:-inset-1.5 before:content-[''] hover:text-foreground"
           >
             <Info className="h-4 w-4" />
           </button>
@@ -113,7 +116,7 @@ export function AudioBackendSelector({
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-muted-foreground/80">
+              <p className="mt-2 text-muted-foreground">
                 Teste os métodos para ver qual funciona melhor no seu computador.
               </p>
             </div>
@@ -136,7 +139,7 @@ export function AudioBackendSelector({
           return (
             <label
               key={backend.id}
-              className={`flex items-start p-3 border rounded-lg transition-all ${
+              className={`flex items-start p-3 border rounded-lg transition-colors ${
                 currentBackend === backend.id
                   ? 'border-primary bg-brand-soft'
                   : 'border-border hover:border-input bg-card'

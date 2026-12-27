@@ -293,7 +293,7 @@ export function RetranscribeDialog({
           </DialogTitle>
           <DialogDescription>
             {isProcessing
-              ? progress?.message || 'Processando o áudio...'
+              ? progress?.message || 'Processando o áudio…'
               : error
                 ? 'Ocorreu um erro na nova transcrição'
                 : 'Processe o áudio de novo com outro idioma ou modelo'}
@@ -345,7 +345,7 @@ export function RetranscribeDialog({
               </div>
               <Select value={selectedModelKey} onValueChange={setSelectedModelKey} disabled={loadingModels}>
                 <SelectTrigger className="w-full">
-                  <SelectValue placeholder={loadingModels ? "Carregando modelos..." : "Selecione o modelo"} />
+                  <SelectValue placeholder={loadingModels ? "Carregando modelos…" : "Selecione o modelo"} />
                 </SelectTrigger>
                 <SelectContent>
                   {availableModels.map((model) => (
@@ -366,7 +366,7 @@ export function RetranscribeDialog({
               <div className="relative">
                 <div className="w-full bg-accent rounded-full h-3">
                   <div
-                    className="bg-primary h-3 rounded-full transition-all duration-150 ease-out"
+                    className="bg-primary h-3 rounded-full transition-[width] duration-150 ease-out"
                     style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
                   />
                 </div>

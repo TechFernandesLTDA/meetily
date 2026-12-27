@@ -774,7 +774,7 @@ fn write_retranscription_metadata(
     std::fs::write(&temp_path, &json_string)?;
     std::fs::rename(&temp_path, &metadata_path)?;
 
-    info!("Wrote metadata.json to {}", metadata_path.display());
+    info!("Wrote metadata.json");
     Ok(())
 }
 
@@ -838,11 +838,6 @@ pub async fn cancel_retranscription_command() -> Result<(), String> {
     }
     cancel_retranscription();
     Ok(())
-}
-
-#[tauri::command]
-pub async fn is_retranscription_in_progress_command() -> bool {
-    is_retranscription_in_progress()
 }
 
 #[cfg(test)]

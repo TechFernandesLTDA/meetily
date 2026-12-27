@@ -15,11 +15,6 @@ use super::stream::AudioStreamManager;
 use super::recording_saver::RecordingSaver;
 use super::device_monitor::{AudioDeviceMonitor, DeviceEvent};
 
-/// Stream manager type enumeration
-pub enum StreamManagerType {
-    Standard(AudioStreamManager),
-}
-
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RecordingStartError {
     #[error("Failed to initialize speech recognition: {0}")]
@@ -318,36 +313,6 @@ impl RecordingManager {
     #[cfg(target_os = "linux")]
     pub(super) fn finish_role(&self, microphone: bool) -> bool { self.stream_manager.finish_role(microphone) }
 
-    /// Stop recording streams without saving (for use when waiting for transcription)
-    pub async fn stop_streams_only(&mut self) -> Result<()> {
-        info!("Stopping recording streams only");
-
-        // Stop device monitoring
-        if let Some(ref mut monitor) = self.device_monitor {
-            monitor.stop_monitoring().await;
-        }
-
-        // Stop recording state first
-        #[cfg(not(target_os = "linux"))]
-        self.state.stop_recording();
-
-        // Stop audio streams
-        let stream_result = self.stream_manager.stop_streams().await;
-        #[cfg(target_os = "linux")]
-        self.state.stop_recording();
-        if let Err(ref e) = stream_result {
-            error!("Error stopping audio streams: {}", e);
-        }
-
-        // Stop audio pipeline
-        if let Err(e) = self.pipeline_manager.stop().await {
-            error!("Error stopping audio pipeline: {}", e);
-        }
-
-        debug!("Recording streams stopped successfully");
-        Ok(())
-    }
-
     /// Stop streams and force immediate pipeline flush to process all accumulated audio
     pub async fn stop_streams_and_force_flush(&mut self) -> Result<()> {
         info!("🚀 Stopping recording streams with IMMEDIATE pipeline flush");
@@ -398,8 +363,8 @@ impl RecordingManager {
 
         // Save the recording with actual duration
         match self.recording_saver.stop_and_save(app, recording_duration).await {
-            Ok(Some(file_path)) => {
-                info!("Recording saved successfully to: {}", file_path);
+            Ok(Some(_)) => {
+                info!("Recording saved successfully");
             }
             Ok(None) => {
                 debug!("Recording not saved (auto-save disabled or no audio data)");
@@ -441,8 +406,8 @@ impl RecordingManager {
 
         // Save the recording with actual duration
         match self.recording_saver.stop_and_save(app, recording_duration).await {
-            Ok(Some(file_path)) => {
-                info!("Recording saved successfully to: {}", file_path);
+            Ok(Some(_)) => {
+                info!("Recording saved successfully");
             }
             Ok(None) => {
                 info!("Recording not saved (auto-save disabled or no audio data)");
@@ -455,11 +420,6 @@ impl RecordingManager {
 
         info!("Recording manager stopped");
         Ok(())
-    }
-
-    /// Get recording stats from the saver
-    pub fn get_recording_stats(&self) -> (usize, u32) {
-        self.recording_saver.get_stats()
     }
 
     /// Check if currently recording
@@ -512,11 +472,6 @@ impl RecordingManager {
     /// Get current pause duration if paused
     pub fn get_current_pause_duration(&self) -> Option<f64> {
         self.state.get_current_pause_duration()
-    }
-
-    /// Get error information
-    pub fn get_error_info(&self) -> (u32, Option<super::recording_state::AudioError>) {
-        (self.state.get_error_count(), self.state.get_last_error())
     }
 
     /// Get active stream count
@@ -588,7 +543,7 @@ impl RecordingManager {
     /// Get the meeting folder path (if available)
     /// Returns None if no meeting name was set or folder structure not initialized
     pub fn get_meeting_folder(&self) -> Option<std::path::PathBuf> {
-        self.recording_saver.get_meeting_folder().map(|p| p.clone())
+        self.recording_saver.get_meeting_folder().cloned()
     }
 
     /// Take ownership of the device event receiver for use by a background processor.

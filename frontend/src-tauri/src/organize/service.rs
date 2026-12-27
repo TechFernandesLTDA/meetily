@@ -366,7 +366,7 @@ async fn classify<R: Runtime>(
     rules: &Rules<'_>,
     cancel: Option<&CancellationToken>,
 ) -> Result<(Classification, bool), String> {
-    let cancelled = || cancel.map_or(false, CancellationToken::is_cancelled);
+    let cancelled = || cancel.is_some_and(CancellationToken::is_cancelled);
     let base_prompt = build_user_prompt(input);
     for attempt in 0..2 {
         if cancelled() {

@@ -175,7 +175,7 @@ export function VoiceModelCard() {
       )}
 
       {status?.error && !status.downloading && (
-        <p className="text-sm text-destructive">{status.error}</p>
+        <p className="text-sm text-danger">{status.error}</p>
       )}
     </SettingsCard>
   );

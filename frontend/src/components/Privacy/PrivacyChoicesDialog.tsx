@@ -128,7 +128,7 @@ export function PrivacyChoicesDialog() {
           </p>
         </div>
 
-        {failure && <p className="text-sm text-destructive" role="alert">{failure}</p>}
+        {failure && <p className="text-sm text-danger" role="alert">{failure}</p>}
 
         <DialogFooter>
           <Button type="button" onClick={save} disabled={saving}>

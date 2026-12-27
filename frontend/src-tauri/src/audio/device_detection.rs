@@ -103,11 +103,6 @@ impl InputDeviceKind {
         matches!(self, InputDeviceKind::Bluetooth)
     }
 
-    /// Check if this device type is wired (low latency, stable)
-    pub fn is_wired(&self) -> bool {
-        matches!(self, InputDeviceKind::Wired)
-    }
-
     // ========================================================================
     // Layer 2: Cross-Platform Name Heuristics
     // ========================================================================

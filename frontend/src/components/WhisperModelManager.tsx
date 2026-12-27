@@ -1,3 +1,4 @@
+import { HardDrive, Target, Zap, AudioLines, Check } from 'lucide-react';
 import React, { useState, useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -6,7 +7,6 @@ import { toast } from 'sonner';
 import {
   ModelInfo,
   ModelStatus,
-  getModelIcon,
   formatFileSize,
   getModelPerformanceBadge,
   isQuantizedModel,
@@ -251,7 +251,7 @@ export function ModelManager({
           // Clean up throttle data
           progressThrottleRef.current.delete(modelName);
 
-          toast.success(`${getModelIcon(model?.accuracy || 'Good')} ${displayName} pronto`, {
+          toast.success(`${displayName} pronto`, {
             description: 'Modelo baixado e pronto para usar',
             duration: 4000
           });
@@ -338,7 +338,7 @@ export function ModelManager({
       const outcome = await WhisperAPI.cancelDownload(modelName);
       if (outcome === 'pending') {
         reconcileCancellation(modelName);
-        toast.info(`Cancelando ${displayName}...`, {
+        toast.info(`Cancelando ${displayName}…`, {
           description: 'O download ainda está sendo encerrado. Você poderá tentar de novo quando a limpeza terminar.',
           duration: 4000
         });
@@ -375,7 +375,7 @@ export function ModelManager({
         )
       );
 
-      toast.info(`Baixando ${displayName}...`, {
+      toast.info(`Baixando ${displayName}…`, {
         description: 'Isso pode levar alguns minutos',
         duration: 5000
       });
@@ -606,7 +606,7 @@ function ModelCard({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       className={`
-        relative rounded-lg border-2 transition-all cursor-pointer
+        relative rounded-lg border-2 transition-colors cursor-pointer
         ${isSelected && isAvailable
           ? 'border-primary bg-brand-soft'
           : isAvailable
@@ -631,7 +631,7 @@ function ModelCard({
           <div className="flex-1">
             {/* Model Name and Tagline */}
             <div className="flex items-center gap-2 flex-wrap mb-2">
-              <span className="text-2xl">{getModelIcon(model.accuracy)}</span>
+              <AudioLines className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <h3 className="font-semibold text-foreground">{displayName}</h3>
               <span className="text-sm text-muted-foreground">•</span>
               <span className="text-sm text-muted-foreground">{getModelTagline(model.name, model.speed, model.accuracy)}</span>
@@ -641,7 +641,7 @@ function ModelCard({
                   animate={{ scale: 1 }}
                   className="bg-primary text-white px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1"
                 >
-                  ✓
+                  <Check className="h-3 w-3" aria-hidden="true" /> Em uso
                 </motion.span>
               )}
               {isQuantizedModel(model.name) && (
@@ -659,15 +659,15 @@ function ModelCard({
             {/* Model Specs */}
             <div className="flex items-center space-x-4 text-sm text-muted-foreground ml-9 mt-1.5">
               <span className="flex items-center space-x-1">
-                <span>📦</span>
+                <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{formatFileSize(model.size_mb)}</span>
               </span>
               <span className="flex items-center space-x-1">
-                <span>🎯</span>
+                <Target className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Precisão: {({ High: 'alta', Good: 'boa', Decent: 'razoável' } as Record<string, string>)[model.accuracy] ?? model.accuracy}</span>
               </span>
               <span className="flex items-center space-x-1">
-                <span>⚡</span>
+                <Zap className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Velocidade: {({ 'Very Fast': 'muito rápida', Fast: 'rápida', Medium: 'média', Slow: 'lenta' } as Record<string, string>)[model.speed] ?? model.speed}</span>
               </span>
             </div>
@@ -678,7 +678,7 @@ function ModelCard({
             {isAvailable && (
               <>
                 <div className="flex items-center gap-1.5 text-success">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                  <div className="w-2 h-2 bg-success rounded-full"></div>
                   <span className="text-xs font-medium">Pronto</span>
                 </div>
                 <AnimatePresence>
@@ -692,7 +692,7 @@ function ModelCard({
                         e.stopPropagation();
                         onDelete();
                       }}
-                      className="text-muted-foreground/80 hover:text-danger transition-colors p-1"
+                      className="text-muted-foreground hover:text-danger transition-colors p-1"
                       title="Excluir o modelo para liberar espaço"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -722,7 +722,7 @@ function ModelCard({
                   e.stopPropagation();
                   onDownload();
                 }}
-                className="bg-red-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-red-700 transition-colors"
+                className="bg-destructive text-destructive-foreground px-3 py-1.5 rounded-md text-sm font-medium hover:bg-destructive/90 transition-colors"
               >
                 Tentar de novo
               </button>
@@ -735,7 +735,7 @@ function ModelCard({
                     e.stopPropagation();
                     onDelete();
                   }}
-                  className="bg-orange-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-orange-700 transition-colors"
+                  className="bg-destructive text-destructive-foreground px-3 py-1.5 rounded-md text-sm font-medium hover:bg-destructive/90 transition-colors"
                 >
                   Excluir
                 </button>
@@ -764,7 +764,7 @@ function ModelCard({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-brand">
-                  {isCancelling ? 'Cancelando…' : 'Baixando...'}
+                  {isCancelling ? 'Cancelando…' : 'Baixando…'}
                 </span>
                 {!isCancelling && (
                   <span className="text-sm font-semibold text-brand">{Math.round(downloadProgress)}%</span>
@@ -801,7 +801,7 @@ function ModelCard({
                   {formatFileSize(model.size_mb * downloadProgress / 100)} / {formatFileSize(model.size_mb)}
                 </>
               ) : (
-                'Baixando...'
+                'Baixando…'
               )}
             </p>
           </motion.div>

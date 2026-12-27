@@ -59,7 +59,7 @@ export function RecursosBar() {
                 key={item.key}
                 type="button"
                 onClick={() => flip(item.key)}
-                className={`rounded-full px-2 py-1 text-xs ${toggles[item.key] ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}
+                className={`rounded-full px-2 py-1 text-xs ${toggles[item.key] ? 'bg-primary/15 text-brand' : 'bg-muted text-muted-foreground'}`}
               >
                 {item.label}
               </button>
@@ -67,7 +67,7 @@ export function RecursosBar() {
             <button
               type="button"
               onClick={() => setToggle({ translation: toggles.translation === 'off' ? 'auto' : 'off' }).catch(() => toast.error('Não foi possível salvar'))}
-              className={`rounded-full px-2 py-1 text-xs ${toggles.translation === 'off' ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-primary'}`}
+              className={`rounded-full px-2 py-1 text-xs ${toggles.translation === 'off' ? 'bg-muted text-muted-foreground' : 'bg-primary/15 text-brand'}`}
             >
               Tradução {toggles.translation === 'on' ? 'sempre' : toggles.translation === 'auto' ? 'auto' : 'off'}
             </button>
@@ -149,7 +149,7 @@ export function RecursosBar() {
               toast.error(errorText(error));
             }
           }}>
-            <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="O que ficou combinado sobre preço?" className="min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 text-xs" />
+            <input aria-label="Pergunta às reuniões" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="O que ficou combinado sobre preço?" className="min-w-0 flex-1 rounded border border-input bg-background px-2 py-1 text-xs" />
             <button type="submit" className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground">Buscar</button>
           </form>
           {memory && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{memory}</p>}

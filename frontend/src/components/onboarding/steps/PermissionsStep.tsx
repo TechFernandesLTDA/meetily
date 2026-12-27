@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Mic, Volume2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { OnboardingContainer } from '../OnboardingContainer';
 import { PermissionRow } from '../shared';
@@ -32,7 +33,7 @@ export function PermissionsStep() {
       try {
         await invoke('open_system_settings');
       } catch {
-        alert('Ative o acesso ao microfone em Ajustes do Sistema > Privacidade e Segurança > Microfone');
+        toast.info('Ative o acesso ao microfone', { description: 'Ajustes do Sistema → Privacidade e Segurança → Microfone' });
       }
       return;
     }
@@ -64,7 +65,7 @@ export function PermissionsStep() {
       try {
         await invoke('open_system_settings');
       } catch {
-        alert('Ative a captura de áudio em Ajustes do Sistema → Privacidade e Segurança → Captura de Áudio');
+        toast.info('Ative a captura de áudio', { description: 'Ajustes do Sistema → Privacidade e Segurança → Gravação de Tela e Áudio do Sistema' });
       }
       return;
     }

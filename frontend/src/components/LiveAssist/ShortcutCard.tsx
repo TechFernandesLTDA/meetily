@@ -105,7 +105,7 @@ export function ShortcutCard() {
         )}
       </div>
 
-      {capturing && hint && <p className="text-sm text-destructive">{hint}</p>}
+      {capturing && hint && <p className="text-sm text-danger">{hint}</p>}
 
       {!capturing && !status.registered && (
         <Alert variant="destructive">

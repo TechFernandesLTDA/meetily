@@ -38,6 +38,7 @@ export const EditableTitle: React.FC<EditableTitleProps> = ({
   return isEditing ? (
     <div className="flex-1">
       <textarea
+        aria-label="Título da reunião"
         ref={titleInputRef}
         value={title}
         onChange={(e) => onChange(e.target.value)}

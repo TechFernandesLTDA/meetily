@@ -140,7 +140,7 @@ function ParticipantsSection({ meetingId, onSpeakersChanged }: { meetingId: stri
                   await removeParticipant(person.id).catch(() => undefined);
                   reload();
                 }}
-                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="relative before:absolute before:-inset-1.5 before:content-[''] inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <X className="h-3 w-3" />
               </button>

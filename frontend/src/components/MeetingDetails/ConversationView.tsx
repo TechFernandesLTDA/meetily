@@ -75,7 +75,7 @@ function SpeakerPicker({ turn, color, choices, onRename }: {
       title={turn.uncertain ? 'Voz não identificada: dizer quem é' : 'Dizer quem é esta voz'}
       ariaLabel={`${turn.speaker}${turn.uncertain ? ', voz não identificada' : ''}. Dizer quem é esta voz`}
       triggerClassName={cn(
-        'text-xs font-semibold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
+        'relative before:absolute before:-inset-x-1 before:-inset-y-1 before:content-[""] text-xs font-semibold underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none',
         turn.mine && 'text-voice-you',
         turn.uncertain && 'font-medium italic text-muted-foreground',
       )}
@@ -110,7 +110,7 @@ function Bubble({ turn, color, choices, onRename }: {
             <p key={index}>{line}</p>
           ))}
         </div>
-        <p className="mt-1 text-right text-[10px] tabular-nums text-muted-foreground">{formatClock(turn.start)}</p>
+        <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{formatClock(turn.start)}</p>
       </div>
     </li>
   );

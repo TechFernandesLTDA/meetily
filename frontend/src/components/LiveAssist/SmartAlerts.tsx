@@ -55,7 +55,7 @@ function AlertCard({ alert, onDismiss, canAnswer }: { alert: SmartAlert; onDismi
               type="button"
               disabled={busy}
               onClick={suggest}
-              className="mt-1.5 inline-flex items-center gap-1 rounded bg-white/70 px-2 py-1 text-xs font-medium hover:bg-white disabled:opacity-60"
+              className="mt-1.5 inline-flex items-center gap-1 rounded bg-card px-2 py-1 text-xs font-medium hover:bg-accent disabled:opacity-60"
               title="Chama o modelo uma vez. Com provedor na nuvem, gasta tokens."
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -63,7 +63,7 @@ function AlertCard({ alert, onDismiss, canAnswer }: { alert: SmartAlert; onDismi
             </button>
           )}
         </div>
-        <button type="button" className="rounded p-1 hover:bg-white/60" onClick={onDismiss} title="Dispensar" aria-label="Dispensar alerta">
+        <button type="button" className="rounded p-1 hover:bg-accent" onClick={onDismiss} title="Dispensar" aria-label="Dispensar alerta">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -87,7 +87,7 @@ export function SmartAlerts({
   return (
     <section aria-label="Alertas da reunião" className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Alertas</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Alertas</h3>
         {alerts.length > 1 && (
           <button type="button" className="text-xs text-muted-foreground hover:underline" onClick={onClear}>
             Dispensar todos

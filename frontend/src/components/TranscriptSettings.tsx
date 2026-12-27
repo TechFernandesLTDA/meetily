@@ -120,8 +120,8 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                                     <SelectValue placeholder="Selecione o provedor" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="parakeet">⚡ Parakeet (recomendado, tempo real e preciso)</SelectItem>
-                                    <SelectItem value="localWhisper">🏠 Whisper local (alta precisão)</SelectItem>
+                                    <SelectItem value="parakeet">Parakeet (recomendado, tempo real e preciso)</SelectItem>
+                                    <SelectItem value="localWhisper">Whisper local (alta precisão)</SelectItem>
                                     {/* <SelectItem value="deepgram">☁️ Deepgram (Backup)</SelectItem>
                                     <SelectItem value="elevenLabs">☁️ ElevenLabs</SelectItem>
                                     <SelectItem value="groq">☁️ Groq</SelectItem>
@@ -179,6 +179,7 @@ export function TranscriptSettings({ transcriptModelConfig, setTranscriptModelCo
                             </Label>
                             <div className="relative mx-1">
                                 <Input
+                                    aria-label="Chave de API"
                                     type={showApiKey ? "text" : "password"}
                                     className={`pr-24 focus:ring-1 focus:ring-ring focus:border-primary ${isApiKeyLocked ? 'bg-muted cursor-not-allowed' : ''
                                         }`}

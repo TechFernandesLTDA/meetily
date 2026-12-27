@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/errorText';
 import React, { useState, useEffect } from "react";
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
@@ -41,7 +42,7 @@ export function About() {
             }
         } catch (error: any) {
             console.error('Failed to check for updates:', error);
-            toast.error('Não foi possível verificar atualizações: ' + (error.message || 'erro desconhecido'));
+            toast.error('Não foi possível verificar atualizações', { description: errorText(error) });
         } finally {
             setIsChecking(false);
         }
@@ -124,7 +125,7 @@ export function About() {
 
             {/* Footer - Compact */}
             <div className="pt-2 border-t border-border text-center">
-                <p className="text-xs text-muted-foreground/80">
+                <p className="text-xs text-muted-foreground">
                     Meetily Live Plus: modificado por Renan Locatiz Fernandes (Tech Fernandes).
                     <br />
                     Baseado no{' '}

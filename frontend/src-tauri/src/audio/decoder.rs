@@ -299,13 +299,11 @@ fn convert_to_wav_with_ffmpeg(
     let temp_path = temp_file.into_temp_path();
 
     info!(
-        "Converting .{} to temporary WAV via ffmpeg: {} -> {}",
+        "Converting .{} to temporary WAV via ffmpeg",
         input_path
             .extension()
             .and_then(|e| e.to_str())
-            .unwrap_or("unknown"),
-        input_path.display(),
-        temp_path.display()
+            .unwrap_or("unknown")
     );
 
     if let Some(cb) = progress_callback {
@@ -351,7 +349,8 @@ fn convert_to_wav_with_ffmpeg(
         .wait_with_output()
         .map_err(|e| anyhow!("Failed to wait for ffmpeg process: {}", e))?;
 
-    let stderr_text = String::from_utf8_lossy(&output.stderr);
+    // FFmpeg repeats the path, which carries the name of the meeting.
+    let stderr_text = String::from_utf8_lossy(&output.stderr).replace(input_path.to_string_lossy().as_ref(), "<audio>");
     debug!("FFmpeg stderr: {}", stderr_text);
 
     if !output.status.success() {
@@ -398,7 +397,7 @@ pub fn decode_audio_file_with_progress(
     path: &Path,
     progress_callback: Option<ProgressCallback>,
 ) -> Result<DecodedAudio> {
-    info!("Decoding audio file: {}", path.display());
+    info!("Decoding audio file (.{})", path.extension().and_then(|e| e.to_str()).unwrap_or("?"));
 
     // FFmpeg pre-conversion for unsupported formats (MKV, WebM, WMA).
     // If the file is in a format Symphonia can't decode, use ffmpeg to convert

@@ -13,16 +13,13 @@ use tokio_util::sync::CancellationToken;
 
 /// Quantization type for Parakeet models
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Default)]
 pub enum QuantizationType {
     FP32,   // Full precision
+    #[default]
     Int8,   // 8-bit integer quantization (faster)
 }
 
-impl Default for QuantizationType {
-    fn default() -> Self {
-        QuantizationType::Int8 // Default to int8 for best performance
-    }
-}
 
 /// Model status for Parakeet models
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,6 +177,7 @@ const PARAKEET_MODEL_SPECS: &[ModelSpec] = &[
 
 /// Catalogued models as (name, pinned base URL, [(file, exact bytes)]), for
 /// the model advisor and its integrity tests.
+#[cfg(test)]
 pub(crate) fn catalog_sources() -> Vec<(&'static str, &'static str, Vec<(&'static str, u64)>)> {
     PARAKEET_MODEL_SPECS
         .iter()
@@ -344,7 +342,7 @@ impl ParakeetEngine {
             } else {
                 // Production mode
                 dirs::data_dir()
-                    .or_else(|| dirs::home_dir())
+                    .or_else(dirs::home_dir)
                     .ok_or_else(|| anyhow!("Could not find system data directory"))?
                     .join("Meetily")
                     .join("models")

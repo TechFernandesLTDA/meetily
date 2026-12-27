@@ -71,6 +71,35 @@ Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. El
 | Nome técnico do provedor ("builtin-ai") na tela de perguntas | 1 | leitura |
 | Trava que derrubava as ações seguintes depois de uma falha, inclusive parar e salvar a gravação | 152 | `a_panic_while_holding_the_lock_does_not_block_the_next_user` |
 
+## Refinamentos de 27/12/2026 (656 lugares)
+
+Pedido: 1.000. O total é o que mudou e tem prova; esta passada não achou 1.000 pontos que merecessem mudança. Ficaram de fora, para não inflar: cerca de 290 `console.log`, que o app publicado já não executa, e 71 avisos de estilo do Rust. Ramo `feat/refinamentos`, separado da 1.9.0.
+
+| Tipo | Lugares | Prova |
+| --- | --- | --- |
+| Cor fixa trocada pela cor do tema (a ajuda ao vivo ignorava o tema escuro) | 71 | auditoria de contraste: nenhum texto medido abaixo de 4,5 |
+| Texto apagado, vermelho de erro ou cor da marca com contraste baixo | 47 | mesma auditoria: de 11 tipos de falha para 0 |
+| Letra menor que 11 px, e sugestão antiga que sumia até 40% | 4 | leitura; tela vista |
+| Reticências no padrão do sistema (…) | 57 | leitura |
+| Emoji trocado por ícone do app (o leitor de tela lia "foguete", "fogo") | 26 | leitura |
+| Animação só do que muda, em vez de todas as propriedades | 24 | leitura |
+| Texto em inglês: títulos padrão, nomes de modelo e rótulos | 15 | `device-selection.test.tsx`; leitura |
+| Campo ou botão sem nome para leitor de tela | 15 | leitura do código |
+| Botão pequeno com área de clique de 24 px ou mais | 15 | auditoria de tamanho |
+| Alerta e confirmação do navegador, alguns mandando "ver o console" | 7 | leitura |
+| Erro sem a causa em português, e data fora do formato brasileiro | 6 | leitura |
+| Janela feita à mão, sem Esc nem foco preso, trocada pela padrão | 3 | leitura |
+| Página de demonstração com dados falsos em inglês dentro do app | 1 | a rota não existe mais |
+| **Privacidade:** nome da reunião, caminho, trecho da conversa ou pasta pessoal nos registros | 24 | `the_log_does_not_carry_the_user_folder`; nenhum caminho pessoal no registro do app aberto |
+| **Segurança:** permissão de ler e gravar arquivos, de um componente que o app nem carregava | 10 | o app abre sem ela |
+| **Segurança:** comando interno que ninguém chamava (um gravava em qualquer pasta) | 65 | todo comando que a interface chama continua registrado |
+| Aviso do verificador do Rust corrigido em código que continua no app | 104 | `cargo clippy`: de 195 para 71 avisos, contando os que saíram com código apagado |
+| Função, tipo ou exportação sem uso | 86 | compila no Mac, no Windows e no Linux |
+| Arquivo sem uso | 47 | mesma compilação; cerca de 9.800 linhas de código a menos |
+| Pacote instalado sem uso | 29 | compila e abre no Mac |
+
+Limites: medido na interface compilada com dados inventados e numa cópia do app aberta no Mac. Os pacotes sem uso saíram depois da compilação no Windows e no Linux, que precisa ser repetida. Falta gravar uma reunião com este ramo. Oito testes saíram junto com o código que eles testavam.
+
 ## Defeitos achados na revisão da 1.9.0
 
 Duas revisões independentes do código da versão, antes de publicar. Não contam como melhoria: a maioria nasceu nesta rodada.

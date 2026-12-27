@@ -12,7 +12,7 @@ export function UsageBadge({ usage }: { usage: UsageSnapshot | null }) {
     <span
       title={usageTitle(usage)}
       className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium ${
-        paid ? 'bg-amber-50 text-amber-800' : 'bg-muted text-muted-foreground'
+        paid ? 'bg-warning-soft text-warning' : 'bg-muted text-muted-foreground'
       }`}
     >
       <Coins className="h-3 w-3" aria-hidden="true" />

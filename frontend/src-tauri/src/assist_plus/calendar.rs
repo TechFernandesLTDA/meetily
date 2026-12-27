@@ -19,6 +19,7 @@ pub fn prefill_context(events: &[CalendarEvent]) -> String {
     lines.join("\n")
 }
 
+#[cfg(any(test, target_os = "macos"))]
 pub fn parse_calendar_lines(output: &str) -> Vec<CalendarEvent> {
     output
         .lines()

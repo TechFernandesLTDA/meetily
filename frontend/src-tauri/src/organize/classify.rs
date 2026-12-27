@@ -367,7 +367,7 @@ pub fn normalize_subject(raw: &str) -> Option<String> {
     }
     let subject = clamp_chars(&clamp_words(&words.join(" "), MAX_SUBJECT_WORDS), MAX_SUBJECT_CHARS);
     let subject = subject
-        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '-' | '·'))
+        .trim_end_matches(['.', ',', ';', ':', '!', '-', '·'])
         .trim()
         .to_string();
     let folded = fold(&subject);
@@ -488,7 +488,7 @@ fn frequent_words(text: &str, exclude: &[String], take: usize) -> Vec<String> {
         })
         .collect();
     ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let has_repeats = ranked.first().map_or(false, |top| top.0 >= 2);
+    let has_repeats = ranked.first().is_some_and(|top| top.0 >= 2);
     let mut chosen: Vec<(usize, String)> = ranked
         .into_iter()
         .filter(|(count, _, _)| !has_repeats || *count >= 2)
