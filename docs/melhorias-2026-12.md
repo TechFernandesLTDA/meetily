@@ -7,7 +7,7 @@ Regra de contagem:
 - uma tentativa de parâmetro na GPU não é melhoria: conta só o valor que ganhou no conjunto de confirmação;
 - repetições do mesmo conserto aparecem com o tipo e o número de lugares, para o total não enganar.
 
-## Complexas (9 de 10)
+## Complexas (10 de 10)
 
 | # | O que muda | Prova |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ Regra de contagem:
 | C7 | **IA embutida nas tarefas, na classificação e no "Perguntar às reuniões".** Quem usava a IA do próprio app, que é o padrão, e não tinha Ollama ficava sem IA nas três; a tela de perguntas dizia usar a IA embutida e falhava. Agora ela responde, e o Ollama fica de reserva. | `the_built_in_model_of_the_summary_also_answers_tasks_and_questions` e o mesmo teste com o modelo real. Classificação e perguntas não tiveram medição de qualidade própria. |
 | C8 | **Identidade Duas vozes.** Ícones de todos os tamanhos a partir de um desenho só, nome, cores e as duas vozes na Conversa e na Transcrição, no claro e no escuro. | `speaker-colors.test.ts` e `logo-doodle.test.tsx`; interface compilada com reunião de exemplo; tela inicial vista no app aberto no Mac. Ícone na barra de tarefas do Windows e no Linux não foi visto. |
 | C9 | **Ajuda ao vivo que responde o que perguntam a você, com a IA do próprio app.** Antes ela só funcionava com o Ollama, e quase nunca sugeria resposta a uma pergunta. Agora o app diz ao modelo quem perguntou e o quê, aponta a sigla do glossário que acabou de ser dita e esconde o "vou confirmar e te retorno", que é o modelo dizendo que não sabe. "O que eu perdi?" e "Sugerir resposta" também usam a IA do app. | `scripts/qualidade/aovivo_grade.py`, 48 trechos inventados novos (8 de cada tipo: pergunta que o perfil responde, pergunta que ele não responde, sigla, pendência antiga, papo social, conversa solta). `llama3.2` do Ollama: de 16 para 24 certos. IA do app (Qwen 3.5 4B): 43, com 2,4 s por sugestão (M5 Pro). **Limite conhecido:** em papo social ("como foi o fim de semana?") ela ainda inventa resposta em metade dos casos. Provedores na nuvem recebem a mesma instrução e não foram medidos. Falta testar numa gravação real e em computador mais fraco, onde o limite de 20 s pode estourar. |
+| C10 | **Piloto automático cujo e-mail diz o mesmo que as tarefas.** Na IA local, as tarefas saem primeiro, e o título e o e-mail são escritos a partir delas e do resumo. Antes, tudo saía junto (ou de uma segunda leitura, nas reuniões longas), e o e-mail dava tarefas à pessoa errada. | Piloto do app com a IA embutida (`real_autopilot_on_a_made_up_meeting` e `scripts/qualidade/piloto_app.py`). Antes, 6 reuniões: responsável trocado no e-mail em 2 de 22 tarefas, e em 3 de 3 numa reunião longa à parte. Depois, 6 reuniões novas: 0 de 24, com 23 de 24 tarefas de dono e data certos. Provedor pago continua com uma chamada só, para não custar mais, e não foi medido. Falta testar em reunião real. |
 
 ### Em confirmação
 
@@ -36,7 +37,7 @@ Regra de contagem:
 | M5 | Repetição legítima | "não, não" e "tá bom, tá bom" perdiam uma parte | só laços são cortados (4 vezes uma palavra, 3 vezes uma frase) | `what_people_repeat_is_kept_and_loops_are_not` |
 | M6 | Frases inventadas em inglês | o trecho inteiro sumia se alguém dissesse "applause" | só some quando é o texto todo | mesmo teste |
 | M7 | Whisper no nível mais alto (16 GB ou mais, Metal ou CUDA) | o app pedia 3 candidatos e o whisper.cpp usava 1, por causa da temperatura | 5 candidatos, temperatura 0 | vozes ao fundo, turbo q5_0: WER de 24,7% para 21,9% na escolha (120 áudios, T4) e de 21,7% para 18,6% na confirmação (110 áudios novos; IC95 da diferença de -5,4 a -1,1). Sem perda com ruído e em trechos longos. Custo no M5 Pro, trecho de 28 s: turbo 0,8 → 1,0 s; large-v3 1,2 → 2,2 s. *small* (contra a busca gulosa): ruído de 17,5% para 15,5% (IC95 de -3,6 a -0,6), vozes ao fundo sem diferença. **O *medium* fica de fora**: vozes ao fundo sem ganho (19,0% contra 24,1%, com um áudio em repetição) e 50% mais lento. *large-v3* q5_0: vozes de 17,4% para 15,8% (IC95 de -3,5 a +0,3) e ruído de 6,5% para 6,2%, sem diferença significativa. |
-| M8 | Whisper fora do nível mais alto | temperatura de 0,2 a 0,4, com sorteio | busca gulosa, temperatura 0 | turbo, trechos longos (227, só na escolha): 4,40% → 3,84% contra o ajuste antigo do nível mais baixo. *small*, ruído (70): 17,5%, igual ao melhor ajuste antigo (17,5%) e melhor que o do nível mais baixo (19,6%). *small*, vozes ao fundo (110): 27,2%, contra 28,3% do melhor ajuste antigo e 31,1% do nível mais baixo. *small*, trechos longos (40): 7,6%, contra 8,0% e 8,3%; a primeira versão dava 15,1%. *base*, ruído (70): sem diferença significativa. **A primeira versão deste item (commit b09302a) piorou o *small* para 20,6%**, porque usava busca em feixe com 1 candidato, que não é o mesmo que busca gulosa; só o turbo tinha sido medido |
+| M8 | Whisper fora do nível mais alto | temperatura de 0,2 a 0,4, com sorteio | busca gulosa, temperatura 0 | turbo, trechos longos (227, só na escolha): 4,40% → 3,84% contra o ajuste antigo do nível mais baixo. *small*, ruído (70): 17,5%, igual ao melhor ajuste antigo (17,5%) e melhor que o do nível mais baixo (19,6%). *small*, vozes ao fundo (110): 27,2%, contra 28,3% do melhor ajuste antigo e 31,1% do nível mais baixo. *small*, trechos longos (40): 7,6%, contra 8,0% e 8,3%; a primeira versão dava 15,1%. *base*, ruído (70): sem diferença significativa. **A primeira versão deste item (commit 4737dd5) piorou o *small* para 20,6%**, porque usava busca em feixe com 1 candidato, que não é o mesmo que busca gulosa; só o turbo tinha sido medido |
 | M10 | Memória e tempo da IA local de resumo | todo pedido reservava 32 mil tokens de contexto | reserva só o necessário | um título: pico de 1,32 → 0,39 GB e 1,04 → 0,29 s (Qwen 3.5 4B, M5 Pro) |
 | M11 | Resumo que passava do fim do contexto | o texto inteiro se perdia ("failed to eval") | volta o que foi escrito; uma transcrição maior que o limite dá um erro claro | medido com contexto de 512 e `the_context_fits_the_request_and_never_passes_the_limit` |
 | M12 | Penalidade de repetição da IA local | cada token contava duas vezes | conta uma; alcance ajustado para manter o texto como era | documentação e código do llama.cpp |
@@ -46,7 +47,7 @@ Regra de contagem:
 
 Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. Eles seguem o ajuste do modelo medido mais próximo.
 
-## Micromelhorias (284 lugares, 16 tipos)
+## Micromelhorias (289 lugares, 19 tipos)
 
 | Tipo | Lugares | Prova |
 | --- | --- | --- |
@@ -64,6 +65,9 @@ Modelos Whisper sem medição própria: *tiny* e as versões sem compressão. El
 | Conselho de instalar dispositivo de áudio virtual (BlackHole), que o app não usa desde o macOS 14.2 | 2 | padrão de captura em `backend_config.rs` |
 | Boas-vindas que prometiam que nada sai do computador, mesmo com IA na nuvem | 3 | leitura; tela vista no app |
 | Alerta da ajuda ao vivo sem versão para o tema escuro | 1 | leitura do CSS |
+| Vozes salvas que não podiam ser vistas nem apagadas | 1 | `a_saved_voice_can_be_erased_alone_or_with_all_the_others` e `saved-voices.test.tsx` |
+| Botão de "dados de uso" que não fazia nada, porque o app não tem telemetria | 2 | leitura do código |
+| Política de privacidade do Meetily original (telemetria inexistente, contato de outra empresa, pesquisa na internet omitida), reescrita com o que o app faz; e "Você" no e-mail para outras pessoas | 2 | código conferido, sem captura de rede; `the_owner_is_not_called_voce_in_the_email` |
 | Nome técnico do provedor ("builtin-ai") na tela de perguntas | 1 | leitura |
 | Trava que derrubava as ações seguintes depois de uma falha, inclusive parar e salvar a gravação | 152 | `a_panic_while_holding_the_lock_does_not_block_the_next_user` |
 

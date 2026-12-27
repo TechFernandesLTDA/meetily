@@ -2,7 +2,6 @@ import React, { useState, useEffect } from "react";
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import Image from 'next/image';
-import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch";
 import { UpdateDialog } from "./UpdateDialog";
 import { updateService, UpdateInfo } from '@/services/updateService';
 import { Button } from './ui/button';
@@ -148,7 +147,7 @@ export function About() {
                     Baseado no Meetily, projeto de código aberto da Zackriya Solutions.
                 </p>
             </div>
-            <AnalyticsConsentSwitch />
+            <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso.</p>
 
             {/* Update Dialog */}
             <UpdateDialog

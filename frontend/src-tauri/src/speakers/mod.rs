@@ -181,6 +181,38 @@ async fn voice_profile_names(pool: &sqlx::SqlitePool) -> Result<Vec<String>, sql
         .await
 }
 
+async fn every_saved_voice(pool: &sqlx::SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT name FROM voice_profiles ORDER BY name COLLATE NOCASE").fetch_all(pool).await
+}
+
+/// Erases one saved voice, or all of them, from the database and from memory.
+async fn erase_voices(pool: &sqlx::SqlitePool, name: Option<&str>) -> Result<Vec<String>, sqlx::Error> {
+    match name {
+        Some(name) => sqlx::query("DELETE FROM voice_profiles WHERE name = ?").bind(name).execute(pool).await?,
+        None => sqlx::query("DELETE FROM voice_profiles").execute(pool).await?,
+    };
+    load_voice_profiles(pool).await;
+    every_saved_voice(pool).await
+}
+
+fn voices_pool(app: &tauri::AppHandle<tauri::Wry>) -> Result<sqlx::SqlitePool, String> {
+    app.try_state::<crate::state::AppState>()
+        .map(|state| state.db_manager.pool().clone())
+        .ok_or_else(|| "Banco de dados indisponível.".to_string())
+}
+
+/// Every saved voice, also while saved voices are switched off: they are still stored.
+#[tauri::command]
+pub async fn saved_voices_list(app: tauri::AppHandle<tauri::Wry>) -> Result<Vec<String>, String> {
+    every_saved_voice(&voices_pool(&app)?).await.map_err(|_| "Não foi possível ler as vozes salvas.".to_string())
+}
+
+/// Without a name, erases all. Returns the ones left.
+#[tauri::command]
+pub async fn saved_voices_delete(app: tauri::AppHandle<tauri::Wry>, name: Option<String>) -> Result<Vec<String>, String> {
+    erase_voices(&voices_pool(&app)?, name.as_deref()).await.map_err(|_| "Não foi possível apagar a voz.".to_string())
+}
+
 pub async fn load_voice_profiles(pool: &sqlx::SqlitePool) {
     if !voice_profiles_enabled(pool).await {
         set_profiles(Vec::new());
@@ -227,6 +259,18 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(voice_profile_names(&pool).await.unwrap(), vec!["Bruno Reis", "Ana Lima"]);
+    }
+
+    #[tokio::test]
+    async fn a_saved_voice_can_be_erased_alone_or_with_all_the_others() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE voice_profiles (name TEXT PRIMARY KEY NOT NULL, embedding TEXT NOT NULL, updated_at TEXT NOT NULL)").execute(&pool).await.unwrap();
+        for name in ["bruno", "Ana", "Caio"] {
+            sqlx::query("INSERT INTO voice_profiles VALUES (?, '[1.0]', '2026-11-01T10:00:00+00:00')").bind(name).execute(&pool).await.unwrap();
+        }
+        assert_eq!(every_saved_voice(&pool).await.unwrap(), vec!["Ana", "bruno", "Caio"]);
+        assert_eq!(erase_voices(&pool, Some("Ana")).await.unwrap(), vec!["bruno", "Caio"]);
+        assert!(erase_voices(&pool, None).await.unwrap().is_empty());
     }
 
     #[tokio::test]

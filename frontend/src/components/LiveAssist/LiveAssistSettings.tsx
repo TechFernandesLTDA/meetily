@@ -13,6 +13,7 @@ import { useLiveAssist, LiveAssistSettings as Settings } from '@/contexts/LiveAs
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { ShortcutCard } from '@/components/LiveAssist/ShortcutCard';
 import { LatencyBenchmarkCard } from '@/components/LiveAssist/LatencyBenchmarkCard';
+import { SavedVoicesCard } from '@/components/VoiceModel/SavedVoicesCard';
 import { VoiceModelCard } from '@/components/VoiceModel/VoiceModelCard';
 import { ContextProfileCard } from '@/components/LiveAssist/ContextProfileCard';
 import { SmartAssistCard } from '@/components/LiveAssist/SmartAssistCard';
@@ -155,6 +156,7 @@ export function LiveAssistSettings() {
       onUseModel={applyBenchmarkedModel}
     />
     <VoiceModelCard />
+    <SavedVoicesCard />
     </>
   );
 }

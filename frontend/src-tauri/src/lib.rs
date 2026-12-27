@@ -949,6 +949,8 @@ pub fn run() {
             speakers::suggest::api_suggest_speaker_names,
             speakers::suggest::api_suggest_speaker_names_live,
             speakers::list_voice_profile_names,
+            speakers::saved_voices_list,
+            speakers::saved_voices_delete,
             // Built-in AI commands
             summary::summary_engine::commands::builtin_ai_list_models,
             summary::summary_engine::commands::builtin_ai_get_model_info,

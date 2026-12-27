@@ -38,11 +38,17 @@ pub fn clamp_transcript(text: &str) -> String {
     )
 }
 
-/// What the parts of a long meeting already gave, for the title and the e-mail.
-pub fn agreed_block(tasks: &[TaskItem], decisions: &[String]) -> String {
+/// What was already found, for the title and the e-mail. The owner of the app is "Você" in the
+/// task list; whoever receives the e-mail has to read a name, or "eu".
+pub fn agreed_block(tasks: &[TaskItem], decisions: &[String], me: &str) -> String {
+    let me = if me.trim().is_empty() { "eu" } else { me.trim() };
     let mut lines: Vec<String> = decisions.iter().map(|decision| format!("- Decisão: {decision}")).collect();
     lines.extend(tasks.iter().map(|task| {
-        let owner = task.owner.as_deref().unwrap_or("sem responsável");
+        let owner = match task.owner.as_deref() {
+            Some("Você" | "você" | "mic") => me,
+            Some(owner) => owner,
+            None => "sem responsável",
+        };
         match task.due.as_deref() {
             Some(due) => format!("- Tarefa: {} ({owner}, {due})", task.text),
             None => format!("- Tarefa: {} ({owner})", task.text),
@@ -77,6 +83,10 @@ pub fn build_user_prompt(
     if wanted.email {
         fields.push("\"email\": {\"assunto\": \"assunto curto\", \"corpo\": \"e-mail de follow-up para os participantes, cordial e direto: agradecimento, decisões, tarefas com responsável e prazo, próximos passos\"}");
         rules.push("O e-mail é só um rascunho para o usuário revisar: não escreva destinatários, nem assine com nome inventado.");
+        rules.push("Quem envia o e-mail aparece como \"Você\" na transcrição e no resumo. No e-mail, escreva \"eu\" no lugar.");
+        if agreed.is_some() {
+            rules.push("Em <combinados> estão as decisões e tarefas já conferidas. No e-mail, copie delas a tarefa, o responsável e o prazo, sem trocar nenhum nome.");
+        }
     }
 
     let mut prompt = format!("Data da reunião: {}, {}.\n\nDevolva este JSON (somente estes campos):\n{{\n  {}\n}}\n", crate::workspace::tasks::weekday_name(meeting_day), meeting_day.format("%d/%m/%Y"), fields.join(",\n  "));
@@ -95,9 +105,14 @@ pub fn build_user_prompt(
         prompt.push_str(agreed);
         prompt.push_str("\n</combinados>\n");
     }
-    prompt.push_str("\n<transcricao>\n");
-    prompt.push_str(&clamp_transcript(transcript));
-    prompt.push_str("\n</transcricao>\n");
+    // With the summary and the agreed items there is nothing left to look for. Reading the talk
+    // again made the e-mail give tasks to other people than the task list did.
+    let has_summary = summary.is_some_and(|summary| !summary.trim().is_empty());
+    if !(has_summary && agreed.is_some_and(|agreed| !agreed.is_empty())) {
+        prompt.push_str("\n<transcricao>\n");
+        prompt.push_str(&clamp_transcript(transcript));
+        prompt.push_str("\n</transcricao>\n");
+    }
     prompt
 }
 
@@ -131,6 +146,24 @@ mod tests {
         assert!(clamped.ends_with("zzz"));
         assert!(clamped.contains("omitido"));
         assert!(clamped.chars().count() < 31_000);
+    }
+
+    #[test]
+    fn the_owner_is_not_called_voce_in_the_email() {
+        let task = |owner: &str| TaskItem { text: "Enviar a proposta".to_string(), owner: Some(owner.to_string()), due: None };
+        assert_eq!(agreed_block(&[task("Você")], &[], ""), "- Tarefa: Enviar a proposta (eu)");
+        assert_eq!(agreed_block(&[task("Você"), task("Ana")], &[], "Renata"), "- Tarefa: Enviar a proposta (Renata)\n- Tarefa: Enviar a proposta (Ana)");
+    }
+
+    #[test]
+    fn the_email_of_a_long_meeting_comes_from_what_was_agreed() {
+        let wanted = Wanted { title_tags: true, email: true, ..Wanted::default() };
+        let agreed = "- Tarefa: revisar o cronograma (Helena, sexta)";
+        let prompt = build_user_prompt("conversa inteira", Some("Resumo"), Some(agreed), &wanted, day());
+        assert!(prompt.contains(agreed) && prompt.contains("sem trocar nenhum nome"));
+        assert!(!prompt.contains("conversa inteira"));
+        // Without a summary the title still needs the talk.
+        assert!(build_user_prompt("conversa inteira", None, Some(agreed), &wanted, day()).contains("conversa inteira"));
     }
 
     #[test]

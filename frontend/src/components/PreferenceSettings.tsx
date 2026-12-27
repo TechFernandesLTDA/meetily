@@ -5,7 +5,6 @@ import { Switch } from "./ui/switch"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import Analytics from "@/lib/analytics"
-import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { ThemeSwitch } from "@/components/Shell/ThemeSwitch"
 
@@ -232,10 +231,9 @@ export function PreferenceSettings() {
         </div>
       </div>
 
-      {/* Analytics Section */}
-      <div className="bg-card rounded-xl border border-border p-5">
-        <AnalyticsConsentSwitch />
-      </div>
+      <p className="px-1 text-[13px] text-muted-foreground">
+        O Meetily Live Plus não coleta dados de uso.
+      </p>
     </div>
   )
 }
