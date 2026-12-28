@@ -44,10 +44,13 @@ fn json_object(raw: &str) -> Option<Value> {
     }
 }
 
+/// The local model also answers in words that nothing was said, and copies them from the prompt.
 fn is_blank_marker(text: &str) -> bool {
     matches!(
-        text.trim().to_lowercase().as_str(),
-        "" | "null" | "none" | "nenhum" | "nenhuma" | "n/a" | "-" | "—" | "nao informado" | "não informado" | "sem prazo"
+        crate::organize::text::fold(text.trim()).as_str(),
+        "" | "null" | "none" | "nenhum" | "nenhuma" | "n/a" | "-" | "—" | "sem prazo" | "sem responsavel"
+            | "a definir" | "indefinido" | "desconhecido" | "ninguem" | "ninguem disse" | "nao foi dito"
+            | "nao dito" | "nao informado" | "nao definido" | "nao mencionado" | "nao especificado"
     )
 }
 
@@ -220,6 +223,14 @@ mod tests {
         title_tags: true,
         email: true,
     };
+
+    #[test]
+    fn words_that_say_nothing_was_said_are_not_an_owner() {
+        let raw = r#"{"tarefas": [{"texto": "Enviar a ata", "responsavel": "Ninguém disse", "prazo": "Não foi dito"}]}"#;
+        let out = parse_extraction(raw, &ALL).unwrap();
+        assert_eq!(out.tasks[0].owner, None);
+        assert_eq!(out.tasks[0].due, None);
+    }
 
     #[test]
     fn parses_fenced_json_with_prose() {

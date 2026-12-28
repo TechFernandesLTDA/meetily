@@ -21,6 +21,7 @@ static SPEECH_DETECTED_EMITTED: AtomicBool = AtomicBool::new(false);
 /// Reset the speech detected flag for a new recording session
 pub fn reset_speech_detected_flag() {
     SPEECH_DETECTED_EMITTED.store(false, Ordering::SeqCst);
+    super::language_memory::reset();
 }
 
 /// Returns true if the transcript text is non-trivial and should be emitted.
@@ -498,12 +499,18 @@ async fn transcribe_chunk_with_provider<R: Runtime>(
 
     match engine {
         TranscriptionEngine::Whisper(whisper_engine) => {
-            let language = crate::get_language_preference_internal();
+            let preference = crate::get_language_preference_internal();
+            let seconds = speech_samples.len() as f64 / 16000.0;
+            let forced = super::language_memory::language_for(preference.as_deref(), seconds);
+            let detected_alone = forced.is_none();
             match whisper_engine
-                .transcribe_audio_with_confidence(speech_samples, language)
+                .transcribe_audio_with_language(speech_samples, forced.or(preference))
                 .await
             {
-                Ok((text, confidence, is_partial)) => {
+                Ok((text, confidence, is_partial, language)) => {
+                    if let Some(language) = language.filter(|_| detected_alone && !text.trim().is_empty()) {
+                        super::language_memory::add(&language, seconds);
+                    }
                     Ok((text.trim().to_string(), Some(confidence), is_partial))
                 }
                 Err(error) => {

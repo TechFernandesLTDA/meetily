@@ -236,6 +236,15 @@ pub fn on_summary_completed<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     });
 }
 
+/// Chamado quando o piloto automático lê tarefas sem gerar um resumo.
+pub fn on_tasks_extracted<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    let app = app.clone();
+    let meeting_id = meeting_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        tasks::run_automatic(&app, &meeting_id).await;
+    });
+}
+
 #[cfg(test)]
 pub(crate) async fn test_pool() -> SqlitePool {
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
