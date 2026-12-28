@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import * as sonner from 'sonner';
 
@@ -17,12 +17,15 @@ const invoke = mock(async (command: string, args?: { name: string | null }) => {
   }
   throw new Error(`unexpected ${command}`);
 });
-mock.module('@tauri-apps/api/core', () => ({ invoke, convertFileSrc: (path: string) => path }));
+// O card também puxa `@tauri-apps/api/event`, que precisa dos outros nomes do core.
+const core = { ...(await import('@tauri-apps/api/core')) };
+mock.module('@tauri-apps/api/core', () => ({ ...core, invoke, convertFileSrc: (path: string) => path }));
 mock.module('sonner', () => ({ ...sonner, toast: Object.assign(() => {}, { success: () => {}, error: () => {} }) }));
 
 const { SavedVoicesCard } = await import('../../src/components/VoiceModel/SavedVoicesCard');
 
 let renderer: ReactTestRenderer;
+beforeEach(() => { stored = ['Ana', 'Bruno']; broken = false; });
 afterEach(async () => { await act(async () => renderer.unmount()); });
 
 const buttons = () => renderer.root.findAllByType('button');
