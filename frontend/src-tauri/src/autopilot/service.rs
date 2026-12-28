@@ -447,6 +447,12 @@ impl<R: Runtime> Engine for TauriEngine<R> {
                 }
                 _ => {}
             }
+            let language = crate::summary::service::SummaryService::automatic_summary_language(
+                &self.pool,
+                meeting_id,
+                transcript,
+            )
+            .await;
             crate::summary::commands::api_process_transcript(
                 self.app.clone(),
                 self.app.state::<AppState>(),
@@ -458,7 +464,7 @@ impl<R: Runtime> Engine for TauriEngine<R> {
                 None,
                 None,
                 Some(template_id.to_string()),
-                None,
+                language,
                 None,
             )
             .await?;

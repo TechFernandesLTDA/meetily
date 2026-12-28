@@ -47,4 +47,4 @@ Windows, Linux, reuniões longas, Teams, Zoom ou Meet de verdade, e a troca de m
 
 | Data | Versão (commit) | Mac | Resultado | Observações |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| 27/12/2026 | 1.9.0 (80f499e) | Apple Silicon | Não passou | Cerca de 2min40. O vídeo foi captado só pelo microfone. Faltaram as frases 1 e 2; "Fernando" saiu "Fernanda" e "junho" saiu "julho". Duas de quatro tarefas. Resumo em inglês e tarefas de donos diferentes apagadas: corrigidos depois deste teste. |
