@@ -155,12 +155,12 @@ fn is_about_the_asker(question: &str, previous: Option<&str>) -> bool {
 fn asks_for_own_tasks(question: &str, client: Option<&str>) -> bool {
     const TASK_WORDS: &[&str] = &[
         "ficou", "fiquei", "tarefa", "tarefas", "pendencia", "pendencias", "compromisso", "compromissos", "entregar",
-        "fazer", "prometi", "devo", "combinei",
+        "fazer", "prometi", "devo", "combinei", "pendente", "pendentes",
     ];
     const FILLER: &[&str] = &[
         "o", "a", "os", "as", "que", "qual", "quais", "e", "sao", "de", "da", "do", "das", "dos", "em", "na", "no",
         "nas", "nos", "para", "pra", "por", "com", "me", "mim", "comigo", "eu", "meu", "meus", "minha", "minhas",
-        "tenho", "ficaram", "liste", "listar", "mostre", "diga", "quero", "saber", "ainda", "agora", "reuniao",
+        "tenho", "ficaram", "esta", "estao", "estou", "aberta", "abertas", "aberto", "abertos", "liste", "listar", "mostre", "diga", "quero", "saber", "ainda", "agora", "reuniao",
         "reunioes", "conversa", "esta", "essa", "este", "esse", "desta", "dessa", "deste", "desse", "nesta", "nessa",
         "neste", "nesse", "hoje", "ontem", "semana", "mes", "passada", "passado", "ultima", "ultimas", "ultimo",
         "ultimos", "dias",
@@ -670,7 +670,15 @@ mod tests {
 
     #[test]
     fn only_a_plain_question_about_own_tasks_is_answered_from_the_list() {
-        for question in ["O que ficou comigo?", "Quais são as minhas tarefas desta reunião?", "O que eu tenho para entregar hoje?"] {
+        // The second one is a suggestion button on the screen (EXAMPLE_QUESTIONS in lib/ask.ts).
+        for question in [
+            "O que ficou comigo?",
+            "Quais tarefas estão comigo?",
+            "Quais são as minhas tarefas desta reunião?",
+            "O que eu tenho para entregar hoje?",
+            "O que está pendente comigo?",
+            "Quais tarefas minhas estão abertas?",
+        ] {
             assert!(asks_for_own_tasks(question, None), "{question}");
         }
         assert!(asks_for_own_tasks("O que ficou comigo na Acme?", Some("Acme")));
