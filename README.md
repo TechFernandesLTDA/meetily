@@ -167,7 +167,7 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
-| [1.9.1](docs/releases/1.9.1.md) | em preparação | Idioma dos trechos curtos, tarefas e e-mail de follow-up |
+| [1.9.1](docs/releases/1.9.1.md) | 28/12/2026 | Idioma dos trechos curtos, tarefas e e-mail de follow-up |
 | [1.9.0](docs/releases/1.9.0.md) | 28/12/2026 | Tarefas, prazos e e-mail mais certos com a IA do próprio app, segunda escuta, chaves no cofre do sistema e identidade nova |
 | [1.8.3](docs/releases/1.8.3.md) | 19/12/2026 | Manutenção: instaladores gerados com ferramentas fixas e Linux mais estável; o app é o mesmo da 1.8.2 |
 | [1.8.2](docs/releases/1.8.2.md) | 18/12/2026 | Eco e falas de preenchimento fora da IA, menos pessoas falsas, sem reunião duplicada, ajuda ao vivo mais estável |
