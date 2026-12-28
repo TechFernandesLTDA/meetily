@@ -150,6 +150,63 @@ fn is_about_the_asker(question: &str, previous: Option<&str>) -> bool {
         .any(|text| super::text::words(&fold(text)).iter().any(|word| SELF_WORDS.contains(&word.as_str())))
 }
 
+/// True for a question that only asks for the asker's own tasks ("o que ficou comigo?"). Any
+/// other subject in it ("minhas tarefas sobre o museu") is left to the model.
+fn asks_for_own_tasks(question: &str, client: Option<&str>) -> bool {
+    const TASK_WORDS: &[&str] = &[
+        "ficou", "fiquei", "tarefa", "tarefas", "pendencia", "pendencias", "compromisso", "compromissos", "entregar",
+        "fazer", "prometi", "devo", "combinei",
+    ];
+    const FILLER: &[&str] = &[
+        "o", "a", "os", "as", "que", "qual", "quais", "e", "sao", "de", "da", "do", "das", "dos", "em", "na", "no",
+        "nas", "nos", "para", "pra", "por", "com", "me", "mim", "comigo", "eu", "meu", "meus", "minha", "minhas",
+        "tenho", "ficaram", "liste", "listar", "mostre", "diga", "quero", "saber", "ainda", "agora", "reuniao",
+        "reunioes", "conversa", "esta", "essa", "este", "esse", "desta", "dessa", "deste", "desse", "nesta", "nessa",
+        "neste", "nesse", "hoje", "ontem", "semana", "mes", "passada", "passado", "ultima", "ultimas", "ultimo",
+        "ultimos", "dias",
+    ];
+    let client: Vec<String> = client.map(|name| super::text::words(&fold(name))).unwrap_or_default();
+    let words = super::text::words(&fold(question));
+    let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
+    is_about_the_asker(question, None)
+        && has(TASK_WORDS)
+        && words.iter().all(|word| TASK_WORDS.contains(&word.as_str()) || FILLER.contains(&word.as_str()) || client.contains(word))
+}
+
+/// The answer taken from the tasks list, which already says whose each task is. The model, reading
+/// loose passages, listed other people's tasks as the asker's. None leaves the question to it.
+async fn own_tasks_reply(pool: &SqlitePool, meeting_id: Option<&str>, allowed: &HashSet<String>) -> Option<String> {
+    const SHOWN: usize = 20;
+    let tasks = crate::workspace::tasks::list(pool, meeting_id).await.ok()?;
+    let in_scope: Vec<_> = tasks
+        .iter()
+        .filter(|task| task.meeting_id.as_ref().is_some_and(|id| allowed.contains(id)))
+        .collect();
+    let mine: Vec<_> = in_scope
+        .iter()
+        .filter(|task| task.direction == crate::workspace::tasks::DIRECTION_MINE && task.status == "open")
+        .collect();
+    if mine.is_empty() {
+        // Without any task listed, the meeting may simply never have been read for tasks.
+        return (meeting_id.is_some() && !in_scope.is_empty())
+            .then(|| "Nesta reunião não há tarefa sua em aberto na aba Tarefas.".to_string());
+    }
+    let mut answer = "Pela aba Tarefas, está com você:".to_string();
+    for task in mine.iter().take(SHOWN) {
+        answer.push_str(&format!("\n- {}", task.text));
+        if let Some(due) = task.due.as_deref().or(task.due_date.as_deref()) {
+            answer.push_str(&format!(", prazo: {due}"));
+        }
+        if let (None, Some(title)) = (meeting_id, task.meeting_title.as_deref()) {
+            answer.push_str(&format!(" ({title})"));
+        }
+    }
+    if mine.len() > SHOWN {
+        answer.push_str(&format!("\nE mais {} na aba Tarefas.", mine.len() - SHOWN));
+    }
+    Some(answer)
+}
+
 pub fn build_user_prompt(
     asker: &str,
     question: &str,
@@ -459,6 +516,14 @@ pub async fn ask<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, request: Ask
         client_filter,
         indexed_meetings: report.indexed_meetings,
     };
+    if asks_for_own_tasks(&question, response.client_filter.as_deref()) {
+        if let Some(answer) = own_tasks_reply(pool, request.meeting_id.as_deref(), &allowed).await {
+            response.citations.clear();
+            response.answer = Some(answer);
+            response.answer_status = "generated".to_string();
+            return Ok(response);
+        }
+    }
     if response.citations.is_empty() {
         return Ok(response);
     }
@@ -601,6 +666,55 @@ mod tests {
         assert!(is_about_the_asker("O que eu tenho para entregar?", None));
         assert!(is_about_the_asker("E o prazo?", Some("Quais são as minhas tarefas?")));
         assert!(!is_about_the_asker("Me diga o que foi decidido sobre o museu.", None));
+    }
+
+    #[test]
+    fn only_a_plain_question_about_own_tasks_is_answered_from_the_list() {
+        for question in ["O que ficou comigo?", "Quais são as minhas tarefas desta reunião?", "O que eu tenho para entregar hoje?"] {
+            assert!(asks_for_own_tasks(question, None), "{question}");
+        }
+        assert!(asks_for_own_tasks("O que ficou comigo na Acme?", Some("Acme")));
+        for question in [
+            "O que ficou decidido na minha reunião?",
+            "Quais são as minhas tarefas sobre o museu?",
+            "O que ficou com a Marina?",
+            "O que eu falei?",
+        ] {
+            assert!(!asks_for_own_tasks(question, None), "{question}");
+        }
+    }
+
+    #[tokio::test]
+    async fn own_tasks_come_from_the_list_and_never_from_other_people() {
+        use crate::workspace::tasks::{replace_auto, NewTask};
+        let pool = crate::workspace::test_pool().await;
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'Planejamento', '2026-11-27T12:00:00Z', '2026-11-27T12:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let allowed: HashSet<String> = ["m1".to_string()].into();
+        assert_eq!(own_tasks_reply(&pool, Some("m1"), &allowed).await, None);
+
+        let task = |text: &str, direction: &str| NewTask {
+            text: text.into(),
+            owner: None,
+            due: Some("sexta".into()),
+            due_date: None,
+            direction: direction.into(),
+            evidence: None,
+        };
+        replace_auto(&pool, "m1", &[task("Fechar o contrato", "theirs")], "autopilot").await.unwrap();
+        let none = own_tasks_reply(&pool, Some("m1"), &allowed).await.unwrap();
+        assert!(none.starts_with("Nesta reunião não há tarefa sua"));
+        assert_eq!(own_tasks_reply(&pool, None, &allowed).await, None);
+
+        replace_auto(&pool, "m1", &[task("Fechar o contrato", "theirs"), task("Marcar a reunião", "mine")], "autopilot")
+            .await
+            .unwrap();
+        let answer = own_tasks_reply(&pool, Some("m1"), &allowed).await.unwrap();
+        assert_eq!(answer, "Pela aba Tarefas, está com você:\n- Marcar a reunião, prazo: sexta");
+        let everywhere = own_tasks_reply(&pool, None, &allowed).await.unwrap();
+        assert!(everywhere.ends_with("(Planejamento)"));
     }
 
     #[test]
