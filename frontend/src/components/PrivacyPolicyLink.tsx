@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { toast } from 'sonner';
 import { errorText } from '@/lib/errorText';
 
-export const PRIVACY_POLICY_URL = 'https://github.com/renanlocatizfernandes/meetily/blob/main/PRIVACY_POLICY.md';
+export const PRIVACY_POLICY_URL = 'https://github.com/TechFernandesLTDA/meetily/blob/main/PRIVACY_POLICY.md';
 
 /** Abre no navegador a política deste app, e não a do Meetily original. */
 export function PrivacyPolicyLink() {

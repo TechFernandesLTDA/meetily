@@ -40,7 +40,7 @@ export class UpdateService {
    */
   async checkForUpdates(_force = false): Promise<UpdateInfo> {
     // Canal oficial do Meetily Live Plus: o manifesto latest.json do release
-    // mais recente em github.com/renanlocatizfernandes/meetily, conferido com
+    // mais recente em github.com/TechFernandesLTDA/meetily, conferido com
     // a chave pública gravada em tauri.conf.json.
     const currentVersion = await getVersion();
     if (this.checkInProgress) {

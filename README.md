@@ -3,7 +3,7 @@
   <h1>Meetily Live Plus</h1>
   <p><b>Grava, transcreve e resume reuniões no seu computador, com ajuda ao vivo durante a conversa.</b></p>
   <p>
-    <a href="https://github.com/renanlocatizfernandes/meetily/releases/latest"><img src="https://img.shields.io/github/v/release/renanlocatizfernandes/meetily?label=vers%C3%A3o&color=brightgreen" alt="Versão" /></a>
+    <a href="https://github.com/TechFernandesLTDA/meetily/releases/latest"><img src="https://img.shields.io/github/v/release/TechFernandesLTDA/meetily?label=vers%C3%A3o&color=brightgreen" alt="Versão" /></a>
     <img src="https://img.shields.io/badge/sistemas-macOS%20%7C%20Windows%20%7C%20Linux-white" alt="Sistemas" />
     <img src="https://img.shields.io/badge/licen%C3%A7a-MIT-blue" alt="Licença MIT" />
   </p>
@@ -42,15 +42,15 @@ Tudo o que usa IA na nuvem vem desligado. Sem nenhuma chave configurada, o app f
 
 ## Baixar e instalar
 
-Os instaladores ficam na página do [release mais recente](https://github.com/renanlocatizfernandes/meetily/releases/latest). Os links abaixo sempre apontam para a última versão.
+Os instaladores ficam na página do [release mais recente](https://github.com/TechFernandesLTDA/meetily/releases/latest). Os links abaixo sempre apontam para a última versão.
 
 | Sistema | Arquivo | Como instalar |
 |---|---|---|
-| **Mac com Apple Silicon** (M1 em diante) | [Meetily-Live-Plus-macos-apple-silicon.dmg](https://github.com/renanlocatizfernandes/meetily/releases/latest/download/Meetily-Live-Plus-macos-apple-silicon.dmg) | Abra o .dmg e arraste o app para Aplicativos. |
-| **Mac com Intel** | [Meetily-Live-Plus-macos-intel.dmg](https://github.com/renanlocatizfernandes/meetily/releases/latest/download/Meetily-Live-Plus-macos-intel.dmg) | Igual ao anterior. |
-| **Windows 10/11 x64** | [Meetily-Live-Plus-windows-x64-setup.exe](https://github.com/renanlocatizfernandes/meetily/releases/latest/download/Meetily-Live-Plus-windows-x64-setup.exe) | Rode o instalador. No aviso do SmartScreen, escolha Mais informações → Executar assim mesmo. |
-| **Linux x86_64 (Debian/Ubuntu)** | [Meetily-Live-Plus-linux-amd64.deb](https://github.com/renanlocatizfernandes/meetily/releases/latest/download/Meetily-Live-Plus-linux-amd64.deb) | `sudo apt install ./Meetily-Live-Plus-linux-amd64.deb` |
-| **Linux x86_64 (outras)** | [Meetily-Live-Plus-linux-x86_64.AppImage](https://github.com/renanlocatizfernandes/meetily/releases/latest/download/Meetily-Live-Plus-linux-x86_64.AppImage) | `chmod +x` no arquivo e execute. |
+| **Mac com Apple Silicon** (M1 em diante) | [Meetily-Live-Plus-macos-apple-silicon.dmg](https://github.com/TechFernandesLTDA/meetily/releases/latest/download/Meetily-Live-Plus-macos-apple-silicon.dmg) | Abra o .dmg e arraste o app para Aplicativos. |
+| **Mac com Intel** | [Meetily-Live-Plus-macos-intel.dmg](https://github.com/TechFernandesLTDA/meetily/releases/latest/download/Meetily-Live-Plus-macos-intel.dmg) | Igual ao anterior. |
+| **Windows 10/11 x64** | [Meetily-Live-Plus-windows-x64-setup.exe](https://github.com/TechFernandesLTDA/meetily/releases/latest/download/Meetily-Live-Plus-windows-x64-setup.exe) | Rode o instalador. No aviso do SmartScreen, escolha Mais informações → Executar assim mesmo. |
+| **Linux x86_64 (Debian/Ubuntu)** | [Meetily-Live-Plus-linux-amd64.deb](https://github.com/TechFernandesLTDA/meetily/releases/latest/download/Meetily-Live-Plus-linux-amd64.deb) | `sudo apt install ./Meetily-Live-Plus-linux-amd64.deb` |
+| **Linux x86_64 (outras)** | [Meetily-Live-Plus-linux-x86_64.AppImage](https://github.com/TechFernandesLTDA/meetily/releases/latest/download/Meetily-Live-Plus-linux-x86_64.AppImage) | `chmod +x` no arquivo e execute. |
 
 Observações:
 
@@ -185,7 +185,7 @@ Documentação:
 | [1.1.0](docs/releases/1.1.0.md) | 20/11/2026 | Desempenho: app mais leve durante a gravação |
 | [1.0.0](docs/releases/1.0.0.md) | 19/11/2026 | Primeira versão com atualização automática e instaladores para os três sistemas |
 
-As notas de cada versão ficam em [docs/releases](docs/releases/) e em cada [release](https://github.com/renanlocatizfernandes/meetily/releases). O registro técnico do começo do projeto, até a 1.3.0, está em [CHANGES.md](CHANGES.md).
+As notas de cada versão ficam em [docs/releases](docs/releases/) e em cada [release](https://github.com/TechFernandesLTDA/meetily/releases). O registro técnico do começo do projeto, até a 1.3.0, está em [CHANGES.md](CHANGES.md).
 
 ## Licença e créditos
 

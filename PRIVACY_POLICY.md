@@ -57,4 +57,4 @@ A Tech Fernandes não tem acesso ao que fica no seu computador e, por isso, não
 
 ## Mudanças
 
-O histórico deste documento é público, no [repositório do aplicativo](https://github.com/renanlocatizfernandes/meetily/commits/main/PRIVACY_POLICY.md). Mudanças importantes aparecem nas notas da versão.
+O histórico deste documento é público, no [repositório do aplicativo](https://github.com/TechFernandesLTDA/meetily/commits/main/PRIVACY_POLICY.md). Mudanças importantes aparecem nas notas da versão.
