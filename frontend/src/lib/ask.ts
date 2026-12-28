@@ -93,12 +93,14 @@ export function formatTokens(tokens: number): string {
 }
 
 const PROVIDER_LABELS: Record<string, string> = {
+  'builtin-ai': 'IA do próprio app (local)',
   ollama: 'Ollama (local)',
   openai: 'OpenAI',
   claude: 'Claude',
   groq: 'Groq',
   openrouter: 'OpenRouter',
   'custom-openai': 'servidor OpenAI personalizado',
+  'meetily-plus': 'Meetily Plus (nuvem)',
 };
 
 export function providerLabel(provider: string): string {

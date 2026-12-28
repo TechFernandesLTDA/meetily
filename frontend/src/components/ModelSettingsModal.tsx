@@ -30,11 +30,13 @@ import {
 import { cn, isOllamaNotInstalledError } from '@/lib/utils';
 import { toast } from 'sonner';
 import { TestConnectionButton, CloudProviderExtras } from '@/components/ModelAdvisor';
-import { MeetilyPlusCard, MEETILY_PLUS_API_BASE, MEETILY_PLUS_MODEL } from '@/components/MeetilyPlusCard';
+import { MeetilyPlusCard } from '@/components/MeetilyPlusCard';
+import { MEETILY_PLUS_AVAILABLE, MEETILY_PLUS_MODEL, MEETILY_PLUS_PROVIDER } from '@/lib/meetilyPlus';
 import { ModelMeta, describeModel } from '@/lib/llmProviders';
+import { errorMessageOf, errorText } from '@/lib/errorText';
 
 export interface ModelConfig {
-  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'builtin-ai' | 'custom-openai';
+  provider: 'ollama' | 'groq' | 'claude' | 'openai' | 'openrouter' | 'builtin-ai' | 'custom-openai' | 'meetily-plus';
   model: string;
   whisperModel: string;
   apiKey?: string | null;
@@ -159,6 +161,7 @@ export function ModelSettingsModal({
   const [ollamaNotInstalled, setOllamaNotInstalled] = useState<boolean>(false); // Track if Ollama is not installed
 
   // Custom OpenAI state
+  const [plusHasKey, setPlusHasKey] = useState(false);
   const [customOpenAIEndpoint, setCustomOpenAIEndpoint] = useState<string>(modelConfig.customOpenAIEndpoint || '');
   const [customOpenAIModel, setCustomOpenAIModel] = useState<string>(modelConfig.customOpenAIModel || '');
   const [customOpenAIApiKey, setCustomOpenAIApiKey] = useState<string>(modelConfig.customOpenAIApiKey || '');
@@ -246,6 +249,7 @@ export function ModelSettingsModal({
     openrouter: openRouterModels.map((m) => m.id),
     'builtin-ai': builtinAiModels.map((m) => m.name),
     'custom-openai': customOpenAIModel ? [customOpenAIModel] : [], // User specifies model manually
+    [MEETILY_PLUS_PROVIDER]: [MEETILY_PLUS_MODEL],
   };
 
   const requiresApiKey =
@@ -456,8 +460,8 @@ export function ModelSettingsModal({
       // Successfully fetched models, Ollama is installed
       setOllamaNotInstalled(false);
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Não foi possível carregar os modelos do Ollama';
-      setError(errorMsg);
+      const errorMsg = errorMessageOf(err);
+      setError(errorText(err, 'Não foi possível carregar os modelos do Ollama'));
 
       // Check if error indicates Ollama is not installed
       if (isOllamaNotInstalledError(errorMsg)) {
@@ -525,7 +529,7 @@ export function ModelSettingsModal({
     } catch (err) {
       console.error('Error loading OpenRouter models:', err);
       setOpenRouterError(
-        err instanceof Error ? err.message : 'Não foi possível carregar os modelos do OpenRouter'
+        errorText(err, 'Não foi possível carregar os modelos do OpenRouter')
       );
     } finally {
       setIsLoadingOpenRouter(false);
@@ -671,7 +675,8 @@ export function ModelSettingsModal({
 
     const updatedConfig = {
       ...modelConfig,
-      apiKey: typeof apiKey === 'string' ? apiKey.trim() || null : null,
+      // A chave do Plus fica no Rust; aqui ainda pode estar a do provedor anterior.
+      apiKey: modelConfig.provider !== MEETILY_PLUS_PROVIDER && typeof apiKey === 'string' ? apiKey.trim() || null : null,
       ollamaEndpoint: modelConfig.provider === 'ollama'
         ? (ollamaEndpoint.trim() || null)
         : (modelConfig.ollamaEndpoint || null),
@@ -719,8 +724,7 @@ export function ModelSettingsModal({
       });
       toast.success(result.message || 'Conexão bem-sucedida');
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      toast.error(errorMsg);
+      toast.error(errorText(err));
     } finally {
       setIsTestingConnection(false);
     }
@@ -761,7 +765,7 @@ export function ModelSettingsModal({
       // Note: Model is NOT auto-selected - user must explicitly choose it
       // This respects the database as the single source of truth
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Não foi possível baixar o modelo';
+      const errorMsg = errorMessageOf(err);
       console.error('Error downloading model:', err);
 
       // Check if Ollama is not installed and show appropriate error
@@ -793,8 +797,7 @@ export function ModelSettingsModal({
       toast.success(`Modelo ${modelName} excluído`);
       await fetchOllamaModels(true); // Refresh list
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Não foi possível excluir o modelo';
-      toast.error(errorMsg);
+      toast.error(errorText(err, 'Não foi possível excluir o modelo'));
       console.error('Error deleting model:', err);
     }
   };
@@ -842,41 +845,21 @@ export function ModelSettingsModal({
         <h3 className="text-lg font-semibold">Configurações de modelo</h3>
       </div>
 
-      <MeetilyPlusCard
-        currentProvider={modelConfig.provider}
-        currentEndpoint={customOpenAIEndpoint}
-        currentModel={customOpenAIModel || modelConfig.model}
-        onActivateCloud={async (cloudApiKey) => {
-          await invoke('api_save_custom_openai_config', {
-            endpoint: MEETILY_PLUS_API_BASE,
-            apiKey: cloudApiKey,
-            model: MEETILY_PLUS_MODEL,
-            maxTokens: null,
-            temperature: null,
-            topP: null,
-          });
-          setCustomOpenAIEndpoint(MEETILY_PLUS_API_BASE);
-          setCustomOpenAIModel(MEETILY_PLUS_MODEL);
-          setCustomOpenAIApiKey(cloudApiKey);
-          const nextConfig: ModelConfig = {
-            ...modelConfig,
-            provider: 'custom-openai',
-            model: MEETILY_PLUS_MODEL,
-            customOpenAIEndpoint: MEETILY_PLUS_API_BASE,
-            customOpenAIModel: MEETILY_PLUS_MODEL,
-            customOpenAIApiKey: cloudApiKey,
-            maxTokens: null,
-            temperature: null,
-            topP: null,
-          };
-          setModelConfig(nextConfig);
-          onSave(nextConfig);
-        }}
-      />
+      {MEETILY_PLUS_AVAILABLE && (
+        <MeetilyPlusCard
+          currentProvider={modelConfig.provider}
+          onKeyChange={setPlusHasKey}
+          onActivate={(model) => {
+            const nextConfig: ModelConfig = { ...modelConfig, provider: MEETILY_PLUS_PROVIDER, model, apiKey: null };
+            setModelConfig(nextConfig);
+            onSave(nextConfig);
+          }}
+        />
+      )}
 
       <div className="space-y-4">
         <div>
-          <Label>Modelo de resumo</Label>
+          <Label id="summary-provider-label">Modelo de resumo</Label>
           <div className="flex space-x-2 mt-1">
             <Select
               value={modelConfig.provider}
@@ -937,7 +920,7 @@ export function ModelSettingsModal({
                 }
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-labelledby="summary-provider-label">
                 <SelectValue placeholder="Selecione o provedor" />
               </SelectTrigger>
               <SelectContent className="max-h-64 overflow-y-auto">
@@ -946,12 +929,15 @@ export function ModelSettingsModal({
                 <SelectItem value="custom-openai">Servidor personalizado (OpenAI)</SelectItem>
                 <SelectItem value="groq">Groq</SelectItem>
                 <SelectItem value="ollama">Ollama</SelectItem>
+                {(plusHasKey || modelConfig.provider === MEETILY_PLUS_PROVIDER) && (
+                  <SelectItem value={MEETILY_PLUS_PROVIDER}>Meetily Plus (nuvem)</SelectItem>
+                )}
                 <SelectItem value="openai">OpenAI</SelectItem>
                 <SelectItem value="openrouter">OpenRouter</SelectItem>
               </SelectContent>
             </Select>
 
-            {modelConfig.provider !== 'builtin-ai' && modelConfig.provider !== 'custom-openai' && (
+            {modelConfig.provider !== 'builtin-ai' && modelConfig.provider !== 'custom-openai' && modelConfig.provider !== MEETILY_PLUS_PROVIDER && (
               <Popover open={modelComboboxOpen} onOpenChange={setModelComboboxOpen} modal={true}>
                 <PopoverTrigger asChild>
                   <Button

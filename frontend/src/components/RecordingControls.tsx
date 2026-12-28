@@ -13,6 +13,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import Analytics from '@/lib/analytics';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import type { TranscriptionErrorPayload } from '@/services/transcriptService';
+import { errorMessageOf, errorText, translateError } from '@/lib/errorText';
 
 interface RecordingControlsProps {
   isRecording: boolean;
@@ -115,11 +116,15 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       });
 
       // Parse error message to provide user-friendly feedback
-      const errorMsg = error instanceof Error ? error.message : String(error);
+      const errorMsg = errorMessageOf(error);
+      const known = translateError(errorMsg);
 
       // Check for device-related errors
       if (errorMsg.startsWith('Your saved ') && errorMsg.includes('Choose a device in Recording Settings.')) {
-        setDeviceError({ title: 'Atualize os dispositivos de áudio', message: errorMsg });
+        setDeviceError({ title: 'Atualize os dispositivos de áudio', message: errorText(error) });
+      } else if (known && !known.includes('(')) {
+        // A causa é conhecida: dizer qual é, em vez da lista genérica de conferências.
+        setDeviceError({ title: 'Não foi possível gravar', message: known });
       } else if (errorMsg.includes('microphone') || errorMsg.includes('mic') || errorMsg.includes('input')) {
         setDeviceError({
           title: 'Microfone indisponível',
@@ -128,7 +133,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
       } else if (errorMsg.includes('system audio') || errorMsg.includes('speaker') || errorMsg.includes('output')) {
         setDeviceError({
           title: 'Áudio do sistema indisponível',
-          message: 'Não foi possível capturar o áudio do sistema. Confira se:\n• Há um dispositivo de áudio virtual instalado (como o BlackHole)\n• O app tem permissão de gravação de tela (macOS)\n• O áudio do sistema está configurado corretamente'
+          message: 'Não foi possível capturar o áudio do sistema. Confira se:\n• O app tem permissão de Gravação de Tela e Áudio do Sistema (macOS)\n• O dispositivo escolhido nas Configurações ainda está conectado'
         });
       } else if (errorMsg.includes('permission')) {
         setDeviceError({
@@ -289,7 +294,7 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
           console.log('transcription-error event received:', event);
           console.error('Transcription error received:', event.payload);
 
-          const errorMessage = event.payload.userMessage || event.payload.error;
+          const errorMessage = errorMessageOf(event.payload);
 
           Analytics.trackTranscriptionError(errorMessage);
           console.log('Tracked transcription error:', errorMessage);
@@ -359,8 +364,10 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
               {showPlayback ? (
                 <>
                   <button
+                    type="button"
+                    aria-label="Iniciar nova gravação"
                     onClick={handleStartRecording}
-                    className="w-10 h-10 flex items-center justify-center bg-red-500 rounded-full text-white hover:bg-red-600 transition-colors"
+                    className="w-10 h-10 flex items-center justify-center bg-recording rounded-full text-white hover:bg-recording/90 transition-colors"
                   >
                     <Mic size={16} />
                   </button>
@@ -385,6 +392,8 @@ export const RecordingControls: React.FC<RecordingControlsProps> = ({
                   </div>
 
                   <button
+                    type="button"
+                    aria-label="Reproduzir (indisponível)"
                     className="w-10 h-10 flex items-center justify-center bg-border rounded-full text-white cursor-not-allowed"
                     disabled
                   >

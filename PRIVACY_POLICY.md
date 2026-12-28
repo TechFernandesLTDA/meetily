@@ -1,6 +1,6 @@
 # Política de privacidade do Meetily Live Plus
 
-*Versão de 26 de dezembro de 2026. Descreve a versão 1.8.3 do aplicativo.*
+*Versão de 26 de dezembro de 2026, válida a partir da 1.9.0 do aplicativo.*
 
 O Meetily Live Plus é um aplicativo da Tech Fernandes (R L Fernandes LTDA, CNPJ 57.285.516/0001-47, Curitiba/PR). É uma versão modificada do [Meetily](https://github.com/Zackriya-Solutions/meetily), da Zackriya Solutions, e não é a versão oficial. A Zackriya Solutions não recebe dados deste aplicativo nem responde por ele.
 
@@ -10,7 +10,7 @@ O Meetily Live Plus é um aplicativo da Tech Fernandes (R L Fernandes LTDA, CNPJ
 
 - Gravações de áudio, transcrições, resumos, tarefas, clientes, participantes e vozes salvas.
 - As suas configurações e o glossário.
-- As chaves de API, no banco local do aplicativo, sem criptografia própria. Quem tiver acesso à sua conta no computador consegue lê-las.
+- As chaves de API, no cofre do sistema: Keychain no Mac, Gerenciador de Credenciais no Windows, Secret Service no Linux. Se o cofre não estiver disponível, no banco local do aplicativo.
 
 A transcrição é sempre feita no computador: **o áudio nunca é enviado**. O aplicativo não criptografa o banco nem os arquivos de áudio; eles contam com a proteção do seu sistema, como o FileVault ou o BitLocker.
 
@@ -20,7 +20,7 @@ A transcrição é sempre feita no computador: **o áudio nunca é enviado**. O 
 |---|---|---|
 | Ao baixar um modelo de IA | Hugging Face, GitHub ou o repositório do Ollama | O pedido do arquivo. Nenhum dado de reunião. |
 | Ao abrir o aplicativo e de tempos em tempos | GitHub | A consulta por versão nova. Nenhum dado de reunião. |
-| Se você escolher uma IA na nuvem para o resumo | Anthropic, OpenAI, OpenRouter, Groq ou o servidor que você configurar | O texto da transcrição, as suas perguntas e instruções e o que ajuda a entender a conversa: participantes, cliente, projeto, assunto, pauta, categoria e etiquetas da reunião e, na classificação, **os nomes da sua lista de clientes**. Essa escolha vale também para a ajuda ao vivo, as tarefas, a classificação e as perguntas às reuniões, que enviam trechos das reuniões consultadas. Na ajuda ao vivo, o seu perfil, o glossário e as reuniões anteriores não são enviados. |
+| Se você escolher uma IA na nuvem para o resumo | Anthropic, OpenAI, OpenRouter, Groq ou o servidor que você configurar | O texto da transcrição, as suas perguntas e instruções e o que ajuda a entender a conversa: participantes, cliente, projeto, assunto, pauta, categoria e etiquetas da reunião. Da sua lista de clientes, só os nomes que começam com o som de alguma palavra dita na conversa. Essa escolha vale também para a ajuda ao vivo, as tarefas, a classificação e as perguntas às reuniões, que enviam trechos das reuniões consultadas. Na ajuda ao vivo, o seu perfil, o glossário e as reuniões anteriores não são enviados. |
 | Se você ligar a pesquisa na internet da ajuda ao vivo (vem desligada) | Wikipédia e DuckDuckGo | Termos ditos na reunião que o aplicativo não conhece: siglas, expressões entre aspas e **nomes próprios**, um por vez, sem o resto da conversa. |
 | Se você testar a conexão com o Jev (vem desligada) | TypeSafe AI ou o servidor que você configurar | A sua chave e uma pergunta de teste. Nenhum recurso desta versão envia dados de reunião a ele. |
 
@@ -30,17 +30,26 @@ O Ollama e a IA do próprio aplicativo rodam no seu computador, a menos que voc�
 
 ## Dados de uso
 
-O Meetily Live Plus **não tem telemetria**: não registra o que você faz, não identifica você e não envia relatórios de erro. A opção de dados de uso que aparece nas Configurações veio do Meetily original e não tem efeito. O registro técnico fica num arquivo no seu computador.
+O Meetily Live Plus **não tem telemetria**: não registra o que você faz, não identifica você e não envia relatórios de erro. O registro técnico fica num arquivo no seu computador.
 
 ## Outras pessoas na reunião
 
-O aplicativo grava e transcreve a voz de quem participa. Avisar as pessoas e ter o acordo delas, quando a lei pedir, cabe a quem grava. As vozes salvas servem para reconhecer quem fala e ficam só no seu computador. Dá para desligar esse recurso, mas esta versão não tem um botão para apagar as vozes já salvas: elas saem junto com a pasta de dados.
+O aplicativo grava e transcreve a voz de quem participa. Avisar as pessoas e ter o acordo delas, quando a lei pedir, cabe a quem grava. As vozes salvas servem para reconhecer quem fala, ficam só no seu computador e podem ser vistas e apagadas em Configurações, na seção Vozes salvas.
+
+## Meetily Plus (IA da Tech Fernandes na nuvem)
+
+**Não está disponível na versão 1.9.0:** o aplicativo não oferece o serviço e não envia nada a ele. Esta parte descreve como ele funcionaria e será revista antes de ser ligada.
+
+- **O que seria enviado, só com o Meetily Plus escolhido como IA:** o texto da transcrição, as suas anotações e perguntas, a sua chave e um código de mão única do número interno da reunião, usado para contar reuniões. Nunca o áudio.
+- **Quem processaria:** o servidor da Tech Fernandes (techfernandes.com.br) e a DeepSeek, empresa da China. Segundo a [política de privacidade](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) e os [termos de uso](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html) dela, lidos em 26 de dezembro de 2026, os dados ficam na China, sem prazo fixo, e podem ser usados, depois de desidentificados, para melhorar os serviços e modelos. Não encontramos um jeito de recusar isso próprio da API.
+- **O que o servidor da Tech Fernandes guardaria:** não guarda o texto nem a resposta. Guarda, por chave, a quantidade de tokens e de reuniões e as datas; por reunião, o código citado acima e a data; no teste grátis, um código de mão única do identificador do computador (o original nunca é enviado), um código feito do endereço de rede, apagado em até 2 dias, e a data. O registro do servidor guarda rota e horário, sem o endereço de rede, e é substituído conforme enche.
+- **Prazos:** os registros do teste grátis serão apagados 12 meses depois do início; o servidor ainda não faz isso, e o teste não será oferecido antes. Os demais não têm prazo fixo. As cópias de segurança são guardadas por até 12 meses.
 
 ## Como apagar os seus dados
 
-Ao excluir uma reunião, ela sai do aplicativo com a transcrição e o resumo, mas **o áudio e a cópia da transcrição continuam na pasta de gravações**, mesmo que o aviso desta versão diga que tudo foi removido. Apague a pasta da reunião para removê-los. As tarefas que você criou, editou ou concluiu ficam na lista de tarefas, e o que você exportou para outro lugar continua lá.
+Ao excluir uma reunião, ela sai do aplicativo com a transcrição e o resumo. O áudio e a cópia da transcrição na pasta de gravações só são apagados se você marcar essa opção na hora de excluir. As tarefas que você criou, editou ou concluiu ficam na lista de tarefas, e o que você exportou para outro lugar continua lá.
 
-Para apagar tudo, feche o aplicativo e apague a pasta de gravações, que aparece em Configurações, e a pasta de dados, onde ficam também as chaves de API. No Mac, a pasta de dados é `~/Library/Application Support/com.techfernandes.meetilylive`; no Windows, `%APPDATA%\com.techfernandes.meetilylive`; no Linux, `~/.local/share/com.techfernandes.meetilylive`. Desinstalar o aplicativo não apaga essas pastas.
+Para apagar tudo, feche o aplicativo e apague a pasta de dados e a de gravações, que aparecem em Configurações. No Mac, a pasta de dados é `~/Library/Application Support/com.techfernandes.meetilylive`; no Windows, `%APPDATA%\com.techfernandes.meetilylive`; no Linux, `~/.local/share/com.techfernandes.meetilylive`. As chaves de API ficam no cofre do sistema: apague-as antes, nas configurações da IA, ou no próprio cofre. Desinstalar o aplicativo não apaga nada disso.
 
 ## Os seus direitos e contato
 
@@ -48,4 +57,4 @@ A Tech Fernandes não tem acesso ao que fica no seu computador e, por isso, não
 
 ## Mudanças
 
-O histórico deste documento é público, no [repositório do aplicativo](https://github.com/renanlocatizfernandes/meetily/commits/main/PRIVACY_POLICY.md). Mudanças importantes aparecem nas notas da versão.
+O histórico deste documento é público, no [repositório do aplicativo](https://github.com/TechFernandesLTDA/meetily/commits/main/PRIVACY_POLICY.md). Mudanças importantes aparecem nas notas da versão.

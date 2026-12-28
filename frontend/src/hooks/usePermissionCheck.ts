@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { fetchAudioDevices } from '@/lib/audioDevices';
+import { errorText } from '@/lib/errorText';
 
 export interface PermissionStatus {
   hasMicrophone: boolean;
@@ -54,7 +55,7 @@ export function usePermissionCheck() {
         hasMicrophone: false,
         hasSystemAudio: false,
         isChecking: false,
-        error: error instanceof Error ? error.message : 'Não foi possível verificar as permissões',
+        error: errorText(error, 'Não foi possível verificar as permissões'),
       });
       return { hasMicrophone: false, hasSystemAudio: false };
     }

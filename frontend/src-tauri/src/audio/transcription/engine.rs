@@ -2,6 +2,7 @@
 //
 // TranscriptionEngine enum and model initialization/validation logic.
 
+use crate::sync_ext::LockExt;
 use super::provider::TranscriptionProvider;
 use log::{info, warn};
 use std::sync::Arc;
@@ -190,8 +191,7 @@ pub async fn get_or_init_transcription_engine<R: Runtime>(
             // Get Parakeet engine
             let engine = {
                 let guard = crate::parakeet_engine::commands::PARAKEET_ENGINE
-                    .lock()
-                    .unwrap();
+                    .lock_or_recover();
                 guard.as_ref().cloned()
             };
 
@@ -228,8 +228,7 @@ pub async fn get_or_init_whisper<R: Runtime>(
     // Check if engine already exists and has a model loaded
     let existing_engine = {
         let engine_guard = crate::whisper_engine::commands::WHISPER_ENGINE
-            .lock()
-            .unwrap();
+            .lock_or_recover();
         engine_guard.as_ref().cloned()
     };
 
@@ -312,8 +311,7 @@ pub async fn get_or_init_whisper<R: Runtime>(
     // Get the engine reference
     let engine = {
         let engine_guard = crate::whisper_engine::commands::WHISPER_ENGINE
-            .lock()
-            .unwrap();
+            .lock_or_recover();
         engine_guard
             .as_ref()
             .cloned()

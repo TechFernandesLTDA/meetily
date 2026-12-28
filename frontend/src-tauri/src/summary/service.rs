@@ -3,7 +3,9 @@ use crate::database::repositories::{
 };
 use crate::summary::llm_client::LLMProvider;
 use crate::summary::language_detection::detect_summary_language;
-use crate::summary::metadata::read_detected_summary_language_from_metadata;
+use crate::summary::metadata::{
+    read_detected_summary_language_from_metadata, read_summary_language_from_metadata,
+};
 use crate::summary::processor::{
     clean_llm_markdown_detailed, extract_meeting_name_from_markdown, generate_meeting_summary,
     language_name_from_code, require_visible_markdown,
@@ -160,7 +162,7 @@ fn normalise_summary_language_for_cache(summary_language: Option<&str>) -> Optio
 
 fn build_summary_result_json(
     final_markdown: &str,
-    english_markdown: &str,
+    english_markdown: Option<&str>,
     source: SummaryCacheSource,
     output_language: Option<&str>,
     reasoning_stripped: bool,
@@ -173,21 +175,26 @@ fn build_summary_result_json(
         return Err("Final summary contains no visible content after title removal".to_string());
     }
 
-    let cleaned_english = clean_llm_markdown_detailed(english_markdown);
-    require_visible_markdown("English summary", &cleaned_english)?;
-
-    Ok(serde_json::json!({
+    let mut result = serde_json::json!({
         "markdown": markdown,
-        ENGLISH_CACHE_FIELD: EnglishSummaryCache {
+        "reasoning_stripped": reasoning_stripped || cleaned_final.reasoning_stripped,
+        "normalization_fallback": normalization_fallback,
+    });
+    // A summary written in its own language has no English draft to reuse.
+    if let Some(english_markdown) = english_markdown {
+        let cleaned_english = clean_llm_markdown_detailed(english_markdown);
+        require_visible_markdown("English summary", &cleaned_english)?;
+        if cleaned_english.reasoning_stripped {
+            result["reasoning_stripped"] = true.into();
+        }
+        result[ENGLISH_CACHE_FIELD] = serde_json::to_value(EnglishSummaryCache {
             markdown: cleaned_english.markdown,
             source,
             output_language: normalise_summary_language_for_cache(output_language),
-        },
-        "reasoning_stripped": reasoning_stripped
-            || cleaned_final.reasoning_stripped
-            || cleaned_english.reasoning_stripped,
-        "normalization_fallback": normalization_fallback,
-    }))
+        })
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(result)
 }
 
 /// Parses a `summary_processes.result` JSON blob and extracts a cached English
@@ -320,6 +327,27 @@ impl SummaryService {
         }
     }
 
+    /// Language for a summary that nobody asked for by hand: the one saved for the meeting,
+    /// else the one of the transcript. The meeting page resolves it the same way; without it
+    /// the summary comes out in English.
+    pub(crate) async fn automatic_summary_language(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        text: &str,
+    ) -> Option<String> {
+        if let Ok(Some(meeting)) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await {
+            if let Some(folder) = meeting.folder_path.filter(|p| !p.trim().is_empty()) {
+                if let Ok(Some(saved)) = read_summary_language_from_metadata(Path::new(&folder)) {
+                    return Some(saved);
+                }
+            }
+        }
+        match Self::read_detected_summary_language(pool, meeting_id).await {
+            Some(detected) => Some(detected),
+            None => Self::detect_summary_language_from_text(text),
+        }
+    }
+
     fn detect_summary_language_from_text(text: &str) -> Option<String> {
         let transcript_texts = [text.to_string()];
         let detection = detect_summary_language(&transcript_texts);
@@ -416,7 +444,12 @@ impl SummaryService {
         // Get CustomOpenAI config if provider is CustomOpenAI
         let (custom_openai_endpoint, custom_openai_api_key, custom_openai_max_tokens, custom_openai_temperature, custom_openai_top_p) =
             if provider == LLMProvider::CustomOpenAI {
-                match SettingsRepository::get_custom_openai_config(&pool).await {
+                match SettingsRepository::get_openai_compatible_server(&pool, &model_provider).await {
+                    Ok(Some(config)) if model_provider == crate::meetily_plus::PROVIDER && config.api_key.is_none() => {
+                        let err_msg = "O Meetily Plus está sem chave neste computador. Confira em Configurações > Resumo.";
+                        Self::fail_and_cleanup(&pool, &meeting_id, started_at, err_msg).await;
+                        return;
+                    }
                     Ok(Some(config)) => {
                         info!(
                             "✓ Using custom OpenAI endpoint_origin={}",
@@ -608,7 +641,7 @@ impl SummaryService {
                 );
                 let result_json = match build_summary_result_json(
                     &generated.final_markdown,
-                    &generated.english_markdown,
+                    generated.english_markdown.as_deref(),
                     cache_source,
                     summary_language.as_deref(),
                     generated.reasoning_stripped,
@@ -885,7 +918,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -905,7 +938,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -926,7 +959,7 @@ mod tests {
         let template_fingerprint = source.template_fingerprint.clone();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source,
             Some("fr"),
             false,
@@ -1049,7 +1082,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -1096,7 +1129,7 @@ mod tests {
         let source = sample_cache_source();
         let raw = build_summary_result_json(
             "# Reunion\n## Points\nBonjour",
-            "# Meeting\n## Points\nHello",
+            Some("# Meeting\n## Points\nHello"),
             source.clone(),
             Some("fr"),
             false,
@@ -1120,7 +1153,7 @@ mod tests {
     fn test_result_json_strips_display_markdown_but_keeps_cache_title() {
         let result = build_summary_result_json(
             "# Translated Title\n## Decisions\nDone",
-            "# English Title\n## Decisions\nDone",
+            Some("# English Title\n## Decisions\nDone"),
             sample_cache_source(),
             Some("fr"),
             false,
@@ -1140,7 +1173,7 @@ mod tests {
         assert_eq!(
             build_summary_result_json(
                 "# Title",
-                "# Title",
+                Some("# Title"),
                 sample_cache_source(),
                 None,
                 false,
@@ -1154,7 +1187,7 @@ mod tests {
     fn result_json_never_persists_reasoning_text() {
         let result = build_summary_result_json(
             "# Title\nVisible",
-            "# Title\nVisible",
+            Some("# Title\nVisible"),
             sample_cache_source(),
             None,
             true,

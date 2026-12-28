@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { organizeMeeting, updateMeetingClassification, type MeetingOrg } from '@/lib/organize';
 import { ClassifyDialog } from './ClassifyDialog';
+import { errorText } from '@/lib/errorText';
 
 export interface MeetingActions {
   /** Abre o diálogo de renomear. */
@@ -48,6 +49,11 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
   const [renameValue, setRenameValue] = useState('');
   const [classifyTargetId, setClassifyTargetId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MeetingOrg | null>(null);
+  const [eraseFiles, setEraseFiles] = useState(false);
+  const closeDelete = () => {
+    setDeleteTarget(null);
+    setEraseFiles(false);
+  };
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
 
   const saveTitle = useCallback(async (meetingId: string, title: string, source = 'sidebar') => {
@@ -72,7 +78,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to update meeting title:', error);
       toast.error('Não foi possível atualizar o título', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
       return false;
     }
@@ -102,7 +108,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
       console.error('Failed to organize meeting:', error);
       toast.error('Não foi possível gerar o título', {
         id: toastId,
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     } finally {
       setBusyIds((current) => {
@@ -120,17 +126,25 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to pin meeting:', error);
       toast.error(meeting.pinned ? 'Não foi possível desafixar' : 'Não foi possível fixar', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     }
   }, [upsertOrganizedMeeting]);
 
-  const handleDelete = async (itemId: string) => {
+  const handleDelete = async (itemId: string, deleteFiles: boolean) => {
     try {
-      await invoke('api_delete_meeting', { meetingId: itemId });
+      const result = await invoke<{ filesLeft?: boolean }>('api_delete_meeting', { meetingId: itemId, deleteFiles });
       setMeetings(meetings.filter((m: CurrentMeeting) => m.id !== itemId));
       Analytics.trackMeetingDeleted(itemId);
-      toast.success('Reunião excluída', { description: 'Todos os dados associados foram removidos.' });
+      if (deleteFiles && result?.filesLeft) {
+        toast.warning('Reunião excluída, mas os arquivos ficaram', {
+          description: 'Não foi possível apagar o áudio e a transcrição. Eles continuam na pasta de gravações.',
+        });
+      } else {
+        toast.success('Reunião excluída', {
+          description: result?.filesLeft ? 'O áudio e a transcrição continuam na pasta de gravações.' : undefined,
+        });
+      }
       if (currentMeeting?.id === itemId) {
         setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
         router.push('/');
@@ -138,7 +152,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     } catch (error) {
       console.error('Failed to delete meeting:', error);
       toast.error('Não foi possível excluir a reunião', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     }
   };
@@ -161,13 +175,26 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
     <>
       <ConfirmationModal
         isOpen={deleteTarget !== null}
-        text="Tem certeza de que quer excluir esta reunião? Esta ação não pode ser desfeita."
+        text="A reunião, a transcrição e o resumo saem do app. As tarefas que você criou, editou ou concluiu ficam. Não dá para desfazer."
         onConfirm={() => {
-          if (deleteTarget) void handleDelete(deleteTarget.id);
-          setDeleteTarget(null);
+          if (deleteTarget) void handleDelete(deleteTarget.id, eraseFiles);
+          closeDelete();
         }}
-        onCancel={() => setDeleteTarget(null)}
-      />
+        onCancel={closeDelete}
+      >
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            checked={eraseFiles}
+            onChange={(event) => setEraseFiles(event.target.checked)}
+          />
+          <span>
+            Apagar também o áudio e a transcrição do disco
+            <span className="block text-[13px] text-muted-foreground">Sem isso, os arquivos continuam na pasta de gravações.</span>
+          </span>
+        </label>
+      </ConfirmationModal>
 
       <Dialog open={renameTarget !== null} onOpenChange={(open) => { if (!open) setRenameTarget(null); }}>
         <DialogContent className="sm:max-w-[425px]">

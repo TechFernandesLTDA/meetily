@@ -77,10 +77,10 @@ test('owner completion waits for the native stop and preserves errors', async ()
   }
 });
 
-for (const message of [
-  'Your saved audio selection needs updating. Choose a device in Recording Settings.',
-  'Your saved microphone selection needs updating. Choose a device in Recording Settings.',
-  'Your saved system-audio selection needs updating. Choose a device in Recording Settings.',
+for (const [message, shown] of [
+  ['Your saved audio selection needs updating. Choose a device in Recording Settings.', 'Os aparelhos de áudio salvos precisam ser escolhidos de novo em Configurações > Gravação.'],
+  ['Your saved microphone selection needs updating. Choose a device in Recording Settings.', 'O microfone salvo precisa ser escolhido de novo em Configurações > Gravação.'],
+  ['Your saved system-audio selection needs updating. Choose a device in Recording Settings.', 'O áudio do sistema salvo precisa ser escolhido de novo em Configurações > Gravação.'],
 ]) {
   test(`Start preserves migration repair guidance: ${message}`, async () => {
     await act(async () => {
@@ -89,7 +89,7 @@ for (const message of [
         isRecordingDisabled={false} isParentProcessing={false} />);
     });
     await act(async () => { renderer!.root.findAllByType('button')[0].props.onClick(); });
-    expect(JSON.stringify(renderer!.toJSON())).toContain(message);
+    expect(JSON.stringify(renderer!.toJSON())).toContain(shown);
   });
 }
 

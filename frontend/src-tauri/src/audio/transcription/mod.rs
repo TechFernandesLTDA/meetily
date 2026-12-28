@@ -6,6 +6,8 @@ pub mod provider;
 pub mod whisper_provider;
 pub mod parakeet_provider;
 pub mod engine;
+pub(crate) mod second_pass;
+pub(crate) mod vocabulary;
 pub mod worker;
 
 // Re-export commonly used types

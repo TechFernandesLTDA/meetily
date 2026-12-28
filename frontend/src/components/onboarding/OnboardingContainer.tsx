@@ -52,6 +52,8 @@ export function OnboardingContainer({
             {showNavigation && (
               <div className="absolute top-1/2 -translate-y-1/2 left-0 right-0 flex justify-between pointer-events-none">
                 <button
+                  type="button"
+                  aria-label="Etapa anterior"
                   onClick={handlePrevious}
                   disabled={!canGoPrevious || step === 1}
                   className={cn(
@@ -65,6 +67,8 @@ export function OnboardingContainer({
                 </button>
 
                 <button
+                  type="button"
+                  aria-label="Próxima etapa"
                   onClick={handleNext}
                   disabled={!canGoNext || step === totalSteps}
                   className={cn(

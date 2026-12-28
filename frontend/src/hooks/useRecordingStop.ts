@@ -12,6 +12,7 @@ import {
   applyPinnedSummaryLanguageToMeeting,
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
+import { errorText } from '@/lib/errorText';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
 
@@ -397,9 +398,9 @@ export function useRecordingStop(
 
         } catch (saveError) {
           console.error('Failed to save meeting to database:', saveError);
-          setStatus(RecordingStatus.ERROR, saveError instanceof Error ? saveError.message : 'Erro desconhecido');
+          setStatus(RecordingStatus.ERROR, errorText(saveError, 'Erro desconhecido'));
           toast.error('Não foi possível salvar a reunião', {
-            description: saveError instanceof Error ? saveError.message : 'Erro desconhecido'
+            description: errorText(saveError, 'Erro desconhecido')
           });
           throw saveError;
         }
@@ -413,7 +414,7 @@ export function useRecordingStop(
       setIsRecordingDisabled(false);
     } catch (error) {
       console.error('Error in handleRecordingStop:', error);
-      setStatus(RecordingStatus.ERROR, error instanceof Error ? error.message : 'Erro desconhecido');
+      setStatus(RecordingStatus.ERROR, errorText(error, 'Erro desconhecido'));
       // isRecording already set to false at function start
       setIsRecordingDisabled(false);
     } finally {

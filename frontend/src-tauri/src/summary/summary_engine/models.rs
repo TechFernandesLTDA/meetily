@@ -61,7 +61,8 @@ impl SamplingParams {
             presence_penalty: 0.3,
             frequency_penalty: 0.0,
             repeat_penalty: 1.05,
-            penalty_last_n: 256,
+            // The engine used to count each token twice, so 256 looked back at 128. Same reach.
+            penalty_last_n: 128,
             stop_tokens,
         }
     }
@@ -216,6 +217,13 @@ pub fn get_available_models() -> Vec<ModelDef> {
             description: "Fastest model. Runs on any hardware with ~1GB RAM. Good for quick summaries.".to_string(),
         },
     ]
+}
+
+/// Temperature for requests that must follow the conversation to the letter: a summary written
+/// directly or a JSON list of tasks. Only for the models where it was measured; the others keep
+/// the temperature of their preset.
+pub fn faithful_temperature(model_name: &str) -> Option<f32> {
+    (model_name == "qwen3.5:4b").then_some(0.1)
 }
 
 /// Get a specific model by name

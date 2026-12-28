@@ -276,7 +276,8 @@ impl LLMProvider {
             "ollama" => Ok(Self::Ollama),
             "openrouter" => Ok(Self::OpenRouter),
             "builtin-ai" | "local-llama" | "localllama" => Ok(Self::BuiltInAI),
-            "custom-openai" => Ok(Self::CustomOpenAI),
+            // Meetily Plus speaks the same protocol, at a fixed address.
+            "custom-openai" | crate::meetily_plus::PROVIDER => Ok(Self::CustomOpenAI),
             _ => Err(format!("Unsupported LLM provider: {}", s)),
         }
     }
@@ -333,6 +334,8 @@ pub(crate) async fn generate_summary(
             provider_name(provider),
             provider_name(&fb_provider)
         );
+        // The temperature was chosen for the primary model; the built-in ones have their own.
+        let temperature = temperature.filter(|_| fb_provider != LLMProvider::BuiltInAI);
         match generate_summary_once(
             client, &fb_provider, &entry.model, &entry.api_key, system_prompt, user_prompt,
             ollama_endpoint, custom_openai_endpoint, max_tokens, temperature, top_p,
@@ -402,6 +405,7 @@ async fn generate_summary_once(
             model_name,
             system_prompt,
             user_prompt,
+            crate::summary::summary_engine::GenerateOptions { temperature, ..Default::default() },
             cancellation_token,
         )
         .await
@@ -437,10 +441,13 @@ async fn generate_summary_once(
         LLMProvider::CustomOpenAI => {
             let endpoint = custom_openai_endpoint
                 .ok_or_else(|| "Custom OpenAI endpoint not configured".to_string())?;
-            (
-                format!("{}/chat/completions", endpoint.trim_end_matches('/')),
-                header::HeaderMap::new(),
-            )
+            let mut header_map = header::HeaderMap::new();
+            if crate::meetily_plus::is_plus_endpoint(endpoint) {
+                if let Ok(reference) = crate::meetily_plus::meeting_reference().parse() {
+                    header_map.insert(crate::meetily_plus::MEETING_HEADER, reference);
+                }
+            }
+            (format!("{}/chat/completions", endpoint.trim_end_matches('/')), header_map)
         }
         LLMProvider::Claude => {
             let mut header_map = header::HeaderMap::new();

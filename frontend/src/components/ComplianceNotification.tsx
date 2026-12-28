@@ -81,6 +81,8 @@ export const ComplianceNotification: React.FC<ComplianceNotificationProps> = ({
             </h3>
           </div>
           <button
+            type="button"
+            aria-label="Fechar aviso de gravação"
             onClick={handleClose}
             className="text-muted-foreground/80 hover:text-muted-foreground transition-colors p-0.5 rounded hover:bg-muted"
           >

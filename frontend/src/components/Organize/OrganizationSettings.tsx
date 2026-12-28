@@ -21,6 +21,7 @@ import {
   saveOrganizationSettings,
   type OrganizationSettings as OrganizationSettingsValue,
 } from '@/lib/organize';
+import { errorText } from '@/lib/errorText';
 
 function Card({ children }: { children: React.ReactNode }) {
   return <section className="rounded-xl border bg-card p-5">{children}</section>;
@@ -128,7 +129,7 @@ export function OrganizationSettings() {
       setSettings(previous);
       setTemplateDraft(previous.titleTemplate);
       toast.error('Não foi possível salvar', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     }
   }, [settings]);
@@ -184,7 +185,7 @@ export function OrganizationSettings() {
     } catch (error) {
       console.error('Failed to organize meetings:', error);
       toast.error('Não foi possível organizar as reuniões', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     } finally {
       unlisten();

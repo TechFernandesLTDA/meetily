@@ -16,6 +16,22 @@ impl MeetingsRepository {
         Ok(meetings)
     }
 
+    /// Where the files of the meeting are, and whether another meeting uses the same folder.
+    pub async fn folder_of(pool: &SqlitePool, meeting_id: &str) -> Result<Option<(String, bool)>, SqlxError> {
+        let folder: Option<Option<String>> = sqlx::query_scalar("SELECT folder_path FROM meetings WHERE id = ?")
+            .bind(meeting_id)
+            .fetch_optional(pool)
+            .await?;
+        let Some(folder) = folder.flatten().filter(|folder| !folder.trim().is_empty()) else {
+            return Ok(None);
+        };
+        let users: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM meetings WHERE folder_path = ?")
+            .bind(&folder)
+            .fetch_one(pool)
+            .await?;
+        Ok(Some((folder, users > 1)))
+    }
+
     pub async fn delete_meeting(pool: &SqlitePool, meeting_id: &str) -> Result<bool, SqlxError> {
         if meeting_id.trim().is_empty() {
             return Err(SqlxError::Protocol(
@@ -308,4 +324,28 @@ async fn delete_meeting_with_transaction(
         .await?;
 
     Ok(result.rows_affected() > 0)
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_folder_used_by_two_meetings_is_reported_as_shared() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        for (id, folder) in [("a", Some("/x/um")), ("b", Some("/x/dois")), ("c", Some("/x/dois")), ("d", None)] {
+            sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at, folder_path) VALUES (?, 't', '2026-12-01', '2026-12-01', ?)")
+                .bind(id)
+                .bind(folder)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let of = |id: &'static str| MeetingsRepository::folder_of(&pool, id);
+        assert_eq!(of("a").await.unwrap(), Some(("/x/um".to_string(), false)));
+        assert_eq!(of("b").await.unwrap(), Some(("/x/dois".to_string(), true)));
+        assert_eq!(of("d").await.unwrap(), None);
+        assert_eq!(of("nenhuma").await.unwrap(), None);
+    }
 }

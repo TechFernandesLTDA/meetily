@@ -4,6 +4,22 @@ Referência: [REQUISITOS_DESKTOP.md](../REQUISITOS_DESKTOP.md). Auditoria de 1/d
 
 Legenda: ✅ atende · 🟡 parcial · ❌ pendente · ➖ desvio declarado.
 
+## Rodada de 26/dez/2026: identidade, erros em português e acessibilidade (em andamento, sem versão)
+
+| Área | Mudança | Onde |
+| --- | --- | --- |
+| Identidade (§9, §12) | Ícone, glifo da barra de menus, nome e cores da identidade Duas vozes. O glifo continua template no macOS; no Windows e no Linux o ícone tem tamanhos próprios de 16 a 256 px. A Figtree aparece só no nome do app e nos títulos (`h1`); todo o resto segue a fonte do sistema. | `icons/gerar.py`, `globals.css`, `Logo.tsx`, `docs/marca/README.md` |
+| Cor de quem fala (§10) | "Você" em pêssego e "Participantes" em petróleo, na Conversa e na Transcrição, com pelo menos 4,5:1 no claro e no escuro; um teste confere. O nome continua escrito. Os alertas da ajuda ao vivo usam as cores do tema: o de tarefa não tinha versão escura. | `ConversationView.tsx`, `VirtualizedTranscriptView.tsx`, `SmartAlerts.tsx`, `tests/lib/speaker-colors.test.ts` |
+| Privacidade | Configurações mostra as vozes salvas e deixa apagar uma ou todas, com confirmação. Saiu o botão de dados de uso, que não tinha efeito: o app não coleta. | `VoiceModel/SavedVoicesCard.tsx`, `PreferenceSettings.tsx`, `About.tsx` |
+| Permissões | O aviso de áudio do sistema mandava instalar um dispositivo virtual (BlackHole). No macOS 14.2 ou mais novo isso não é preciso: agora diz onde ligar a permissão. | `PermissionWarning.tsx`, `RecordingControls.tsx` |
+| Conteúdo | Erros aparecem em português, com a causa e o que fazer. O início de gravação que falha usa o aviso do app, não o alerta do navegador. | `lib/errorText.ts` e as telas que mostram erro |
+| Acessibilidade (§9) | Sete botões só de ícone ganharam nome para leitor de tela; os dois de editar e excluir seção aparecem ao receber foco. | `RecordingControls.tsx`, `DeviceSelection.tsx`, `OnboardingContainer.tsx`, `EditableTitle.tsx` e outros |
+| Falhas de tela | Um erro numa aba ou tela mostra um aviso com "Tentar de novo" só naquele lugar; a barra lateral e a gravação continuam. | `Shell/CrashNotice.tsx`, `app/error.tsx`, `app/global-error.tsx` |
+| Segurança (§17) | As chaves de API ficam no cofre do sistema (`secrets.rs`), não no banco. A do Meetily Plus não chega à tela. | `secrets.rs`, `database/repositories/setting.rs`, `meetily_plus.rs` |
+| Segurança (§17) | A chave de API não é mais escrita no console, e o app publicado não leva `console.log`. | `ConfigContext.tsx`, `SummaryModelSettings.tsx`, `useModelConfiguration.ts`, `next.config.js` |
+
+Nenhum comando nem atalho de menu mudou. Falta conferir no app aberto. Registro completo: [melhorias-2026-12.md](melhorias-2026-12.md).
+
 ## Rodada de 18/dez/2026: melhorias a partir das gravações reais
 
 As causas vieram da análise local de 107 reuniões (51 h) do próprio uso. Nenhum dado delas saiu da máquina nem entrou no repositório.

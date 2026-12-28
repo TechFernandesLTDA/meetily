@@ -3,6 +3,7 @@
 // Slim Tauri command layer for recording functionality.
 // Delegates to transcription and recording modules for actual implementation.
 
+use crate::sync_ext::LockExt;
 use anyhow::Result;
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
@@ -77,8 +78,7 @@ fn recording_live() -> bool {
 fn session_live(s: &Arc<super::RecordingState>) -> bool {
     recording_live()
         && RECORDING_MANAGER
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .as_ref()
             .map_or(false, |m| Arc::ptr_eq(m.get_state(), s))
 }
@@ -531,8 +531,8 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     #[cfg(target_os = "linux")]
     {
         let cancel = Arc::new(AtomicBool::new(START_GENERATION.load(Ordering::SeqCst) != start_generation));
-        *START_CANCEL.lock().unwrap() = Some(cancel.clone());
-        *manager.get_state().capture_cancel.lock().unwrap() = cancel;
+        *START_CANCEL.lock_or_recover() = Some(cancel.clone());
+        *manager.get_state().capture_cancel.lock_or_recover() = cancel;
     }
     // Set up error callback
     let app_for_error = app.clone();
@@ -572,7 +572,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
 
     // Store the manager globally to keep it alive
     {
-        let mut global_manager = RECORDING_MANAGER.lock().unwrap();
+        let mut global_manager = RECORDING_MANAGER.lock_or_recover();
         *global_manager = Some(manager);
     }
 
@@ -589,7 +589,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     // Start optimized parallel transcription task and store handle
     let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
     {
-        let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
+        let mut global_task = TRANSCRIPTION_TASK.lock_or_recover();
         *global_task = Some(task_handle);
     }
 
@@ -623,7 +623,7 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
                 }
             }
         });
-        let mut global_listener = TRANSCRIPT_LISTENER_ID.lock().unwrap();
+        let mut global_listener = TRANSCRIPT_LISTENER_ID.lock_or_recover();
         *global_listener = Some(listener_id);
         info!("✅ Transcript-update event listener registered for history persistence");
     }
@@ -749,8 +749,8 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     #[cfg(target_os = "linux")]
     {
         let cancel = Arc::new(AtomicBool::new(START_GENERATION.load(Ordering::SeqCst) != start_generation));
-        *START_CANCEL.lock().unwrap() = Some(cancel.clone());
-        *manager.get_state().capture_cancel.lock().unwrap() = cancel;
+        *START_CANCEL.lock_or_recover() = Some(cancel.clone());
+        *manager.get_state().capture_cancel.lock_or_recover() = cancel;
     }
     // Set up error callback
     let app_for_error = app.clone();
@@ -790,7 +790,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
 
     // Store the manager globally to keep it alive
     {
-        let mut global_manager = RECORDING_MANAGER.lock().unwrap();
+        let mut global_manager = RECORDING_MANAGER.lock_or_recover();
         *global_manager = Some(manager);
     }
 
@@ -807,7 +807,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
     // Start optimized parallel transcription task and store handle
     let task_handle = transcription::start_transcription_task(app.clone(), transcription_receiver);
     {
-        let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
+        let mut global_task = TRANSCRIPTION_TASK.lock_or_recover();
         *global_task = Some(task_handle);
     }
 
@@ -841,7 +841,7 @@ pub async fn start_recording_with_devices_and_meeting<R: Runtime>(
                 }
             }
         });
-        let mut global_listener = TRANSCRIPT_LISTENER_ID.lock().unwrap();
+        let mut global_listener = TRANSCRIPT_LISTENER_ID.lock_or_recover();
         *global_listener = Some(listener_id);
         info!("✅ Transcript-update event listener registered for history persistence");
     }
@@ -880,7 +880,7 @@ async fn stop_recording_for_session<R: Runtime>(
     expected_session: Option<&Arc<super::RecordingState>>,
 ) -> Result<StopOutcome, String> {
     let (manager_for_cleanup, _stopping_guard) = {
-        let mut manager = RECORDING_MANAGER.lock().unwrap();
+        let mut manager = RECORDING_MANAGER.lock_or_recover();
         let admission = take_for_stop(
             &mut manager,
             &IS_RECORDING_STOPPING,
@@ -891,7 +891,7 @@ async fn stop_recording_for_session<R: Runtime>(
         #[cfg(target_os = "linux")]
         if admission.is_ok() || (expected_session.is_none() && matches!(&admission, Err(StopOutcome::NotActive))) {
             START_GENERATION.fetch_add(1, Ordering::SeqCst);
-            if let Some(cancel) = START_CANCEL.lock().unwrap().as_ref() {
+            if let Some(cancel) = START_CANCEL.lock_or_recover().as_ref() {
                 cancel.store(true, Ordering::SeqCst);
             }
         }
@@ -947,7 +947,7 @@ async fn stop_recording_for_session<R: Runtime>(
     // Unlisten transcript-update event to prevent lingering references
     {
         use tauri::Listener;
-        if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock().unwrap().take() {
+        if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock_or_recover().take() {
             app.unlisten(listener_id);
             info!("✅ Transcript-update listener removed");
         }
@@ -968,7 +968,7 @@ async fn stop_recording_for_session<R: Runtime>(
 
     // Wait for transcription task with enhanced progress monitoring (NO TIMEOUT - we must process all chunks)
     let transcription_task = {
-        let mut global_task = TRANSCRIPTION_TASK.lock().unwrap();
+        let mut global_task = TRANSCRIPTION_TASK.lock_or_recover();
         global_task.take()
     };
 
@@ -1062,8 +1062,7 @@ async fn stop_recording_for_session<R: Runtime>(
             info!("🦜 Unloading Parakeet model...");
             let engine_clone = {
                 let engine_guard = crate::parakeet_engine::commands::PARAKEET_ENGINE
-                    .lock()
-                    .unwrap();
+                    .lock_or_recover();
                 engine_guard.as_ref().cloned()
             };
 
@@ -1088,8 +1087,7 @@ async fn stop_recording_for_session<R: Runtime>(
             info!("🎤 Unloading Whisper model...");
             let engine_clone = {
                 let engine_guard = crate::whisper_engine::commands::WHISPER_ENGINE
-                    .lock()
-                    .unwrap();
+                    .lock_or_recover();
                 engine_guard.as_ref().cloned()
             };
 
@@ -1333,7 +1331,7 @@ pub async fn pause_recording<R: Runtime>(app: AppHandle<R>) -> Result<(), String
     }
 
     // Access the recording manager and pause it
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
     if let Some(manager) = manager_guard.as_ref() {
         manager.pause_recording().map_err(|e| e.to_string())?;
 
@@ -1367,7 +1365,7 @@ pub async fn resume_recording<R: Runtime>(app: AppHandle<R>) -> Result<(), Strin
     }
 
     // Access the recording manager and resume it
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
     if let Some(manager) = manager_guard.as_ref() {
         manager.resume_recording().map_err(|e| e.to_string())?;
 
@@ -1393,7 +1391,7 @@ pub async fn resume_recording<R: Runtime>(app: AppHandle<R>) -> Result<(), Strin
 /// Check if recording is currently paused
 #[tauri::command]
 pub async fn is_recording_paused() -> bool {
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
     if let Some(manager) = manager_guard.as_ref() {
         manager.is_paused()
     } else {
@@ -1405,7 +1403,7 @@ pub async fn is_recording_paused() -> bool {
 #[tauri::command]
 pub async fn get_recording_state() -> serde_json::Value {
     let is_recording = IS_RECORDING.load(Ordering::SeqCst);
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
 
     if let Some(manager) = manager_guard.as_ref() {
         serde_json::json!({
@@ -1434,7 +1432,7 @@ pub async fn get_recording_state() -> serde_json::Value {
 /// Returns the path if a meeting name was set and folder structure initialized
 #[tauri::command]
 pub async fn get_meeting_folder_path() -> Result<Option<String>, String> {
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
     if let Some(manager) = manager_guard.as_ref() {
         Ok(manager.get_meeting_folder().map(|p| p.to_string_lossy().to_string()))
     } else {
@@ -1446,7 +1444,7 @@ pub async fn get_meeting_folder_path() -> Result<Option<String>, String> {
 /// Used for syncing frontend state after page reload during active recording
 #[tauri::command]
 pub async fn get_transcript_history() -> Result<Vec<crate::audio::recording_saver::TranscriptSegment>, String> {
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
 
     if let Some(manager) = manager_guard.as_ref() {
         Ok(manager.get_transcript_segments())
@@ -1459,7 +1457,7 @@ pub async fn get_transcript_history() -> Result<Vec<crate::audio::recording_save
 /// Used for syncing frontend state after page reload during active recording
 #[tauri::command]
 pub async fn get_recording_meeting_name() -> Result<Option<String>, String> {
-    let manager_guard = RECORDING_MANAGER.lock().unwrap();
+    let manager_guard = RECORDING_MANAGER.lock_or_recover();
 
     if let Some(manager) = manager_guard.as_ref() {
         Ok(manager.get_meeting_name())
@@ -1554,7 +1552,7 @@ async fn perform_mic_hot_swap_task<R: Runtime>(
 async fn do_mic_swap(device_name: &str, expected_device_name: &str, session: &Arc<super::RecordingState>) -> Result<bool, String> {
     // Phase 1: Lock briefly — verify identity, take old stream OUT (no teardown under lock)
     let old_mic = {
-        let mut guard = RECORDING_MANAGER.lock().unwrap();
+        let mut guard = RECORDING_MANAGER.lock_or_recover();
         let manager = guard.as_mut().ok_or_else(|| "Recording manager not available".to_string())?;
         if !manager.is_recording() {
             return Err("Recording stopped — aborting mic hot-swap".to_string());
@@ -1614,7 +1612,7 @@ async fn do_mic_swap(device_name: &str, expected_device_name: &str, session: &Ar
     {
         let mut stream = Some(new_stream);
         {
-            let mut guard = RECORDING_MANAGER.lock().unwrap();
+            let mut guard = RECORDING_MANAGER.lock_or_recover();
             if let Some(manager) = guard.as_mut() {
                 if recording_live() && Arc::ptr_eq(manager.get_state(), session) {
                     manager.set_mic_stream_after_swap(stream.take().unwrap(), device_arc, None);
@@ -1630,7 +1628,7 @@ async fn do_mic_swap(device_name: &str, expected_device_name: &str, session: &Ar
     {
     // Phase 3: Lock briefly — install ONLY if still the same session
     {
-        let mut guard = RECORDING_MANAGER.lock().unwrap();
+        let mut guard = RECORDING_MANAGER.lock_or_recover();
         match guard.as_mut() {
             Some(manager) if Arc::ptr_eq(manager.get_state(), session) => {
                 manager.set_mic_stream_after_swap(new_stream, device_arc, system_name);
@@ -1698,7 +1696,7 @@ fn spawn_device_event_processor<R: Runtime>(
                     #[cfg(target_os = "linux")]
                     {
                         let all_ended = {
-                            let guard = RECORDING_MANAGER.lock().unwrap();
+                            let guard = RECORDING_MANAGER.lock_or_recover();
                             guard.as_ref().is_some_and(|m| recording_live() && Arc::ptr_eq(m.get_state(), &session) && !m.has_working_streams())
                         };
                         linux_audio_loss_expired(&mut audio_loss_since, all_ended, tokio::time::Instant::now());
@@ -1710,7 +1708,7 @@ fn spawn_device_event_processor<R: Runtime>(
                             }
                         }
                         let all_ended = {
-                            let guard = RECORDING_MANAGER.lock().unwrap();
+                            let guard = RECORDING_MANAGER.lock_or_recover();
                             guard.as_ref().is_some_and(|m| recording_live() && Arc::ptr_eq(m.get_state(), &session) && !m.has_working_streams())
                         };
                         if linux_audio_loss_expired(&mut audio_loss_since, all_ended, tokio::time::Instant::now())
@@ -1812,7 +1810,7 @@ async fn swap_linux_stream<R: Runtime>(
     }
     loop {
         let finished = {
-            let guard = RECORDING_MANAGER.lock().unwrap();
+            let guard = RECORDING_MANAGER.lock_or_recover();
             match guard.as_ref() {
                 Some(manager) if recording_live() && Arc::ptr_eq(manager.get_state(), session) => Some(manager.finish_role(microphone)),
                 _ => None,
@@ -1828,7 +1826,7 @@ async fn swap_linux_stream<R: Runtime>(
     // Retirement commits this successor; follow any newer default on the next cycle.
     let mut prepared = Some(stream);
     let old = {
-        let mut guard = RECORDING_MANAGER.lock().unwrap();
+        let mut guard = RECORDING_MANAGER.lock_or_recover();
         match guard.as_mut() {
             Some(manager) if recording_live() && Arc::ptr_eq(manager.get_state(), session) => {
                 let old = if microphone { manager.take_mic_stream_for_swap() } else { manager.take_system_stream_for_swap() };
@@ -1860,7 +1858,7 @@ async fn follow_linux_default<R: Runtime>(app: &AppHandle<R>, session: &Arc<supe
     let Ok(target) = target else { return; };
     let active = if microphone { session.get_microphone_device() } else { session.get_system_device() };
     let working = {
-        let guard = RECORDING_MANAGER.lock().unwrap();
+        let guard = RECORDING_MANAGER.lock_or_recover();
         guard.as_ref().is_some_and(|m| Arc::ptr_eq(m.get_state(), session) && m.has_working_stream(microphone))
     };
     if working && active.as_ref().is_some_and(|d| d.name == target.name) {
@@ -1942,7 +1940,7 @@ async fn repair_linux_stream<R: Runtime>(
     expected_device: Option<&str>,
 ) {
     let (device, kind, working) = {
-        let guard = RECORDING_MANAGER.lock().unwrap();
+        let guard = RECORDING_MANAGER.lock_or_recover();
         let Some(manager) = guard.as_ref() else { return; };
         if !recording_live() || !Arc::ptr_eq(manager.get_state(), session) { return; }
         let active = if microphone { session.get_microphone_device() } else { session.get_system_device() };
@@ -2025,7 +2023,7 @@ async fn trigger_mic_fallback_to_default<R: Runtime>(
     #[cfg(target_os = "linux")]
     {
         let working = {
-            let guard = RECORDING_MANAGER.lock().unwrap();
+            let guard = RECORDING_MANAGER.lock_or_recover();
             guard.as_ref().is_some_and(|m| Arc::ptr_eq(m.get_state(), &session) && m.has_working_stream(true))
         };
         // Preserve the legacy CPAL inventory check on Linux.

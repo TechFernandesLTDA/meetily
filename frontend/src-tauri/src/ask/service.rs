@@ -210,7 +210,7 @@ pub struct LlmInfo {
 pub async fn llm_info(pool: &SqlitePool) -> LlmInfo {
     let hint = crate::live_assist::load_summary_hint(pool).await;
     let provider = hint.provider.trim().to_ascii_lowercase();
-    let cloud = matches!(provider.as_str(), "openai" | "claude" | "groq" | "openrouter" | "custom-openai");
+    let cloud = crate::live_assist::provider_is_cloud(&provider);
     let resolved = crate::live_assist::resolve_target(&hint, "");
     let (leaves_machine, mut problem) = match &resolved {
         Ok(target) => (target.leaves_machine, None),

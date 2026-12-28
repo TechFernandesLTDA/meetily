@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { getSummaryModelSizeLabel, getSummaryModelSizeMb } from '@/lib/onboarding-summary-model';
 import type { ParakeetDownloadProgressEvent } from '@/lib/parakeet';
 import { isMacPlatform } from '@/lib/appCommands';
+import { errorText } from '@/lib/errorText';
 
 const PARAKEET_MODEL = 'parakeet-tdt-0.6b-v3-int8';
 
@@ -90,7 +91,7 @@ export function DownloadProgressStep() {
       setParakeetState((prev) => ({
         ...prev,
         status: 'error',
-        error: error instanceof Error ? error.message : 'A nova tentativa falhou',
+        error: errorText(error, 'A nova tentativa falhou'),
       }));
 
       toast.error('A nova tentativa de download falhou', {
@@ -138,7 +139,7 @@ export function DownloadProgressStep() {
       setSummaryState((prev) => ({
         ...prev,
         status: 'error',
-        error: error instanceof Error ? error.message : 'A nova tentativa falhou',
+        error: errorText(error, 'A nova tentativa falhou'),
       }));
 
       toast.error('A nova tentativa de baixar o modelo de resumo falhou', {
@@ -172,7 +173,7 @@ export function DownloadProgressStep() {
     }).catch((error) => {
       console.error('Failed to start Parakeet download:', error);
       if (!parakeetDownloaded) {
-        setParakeetState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+        setParakeetState((prev) => ({ ...prev, status: 'error', error: errorText(error) }));
       }
     });
   }, []);
@@ -238,7 +239,7 @@ export function DownloadProgressStep() {
           setParakeetState((prev) => ({
             ...prev,
             status: 'error',
-            error: event.payload.error,
+            error: errorText(event.payload.error),
           }));
         }
       }
@@ -324,7 +325,7 @@ export function DownloadProgressStep() {
         });
       } catch (error) {
         console.error('Failed to start summary model download:', error);
-        setSummaryState((prev) => ({ ...prev, status: 'error', error: String(error) }));
+        setSummaryState((prev) => ({ ...prev, status: 'error', error: errorText(error) }));
       }
     }
   };
@@ -460,7 +461,7 @@ export function DownloadProgressStep() {
       {(state.status === 'error' || state.status === 'cancelled') && (
         <div className="mt-2 p-3 bg-danger-soft border border-danger/30 rounded-md">
           <p className="text-sm text-danger font-medium">
-            {state.status === 'cancelled' ? 'Download cancelled' : 'Download Error'}
+            {state.status === 'cancelled' ? 'Download cancelado' : 'O download falhou'}
           </p>
           {state.error && <p className="text-xs text-danger mt-1">{state.error}</p>}
           {(title === 'Motor de transcrição' || title === 'Motor de resumo') && (

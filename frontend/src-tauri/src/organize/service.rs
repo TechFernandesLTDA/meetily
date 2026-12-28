@@ -231,6 +231,45 @@ async fn ask_model<R: Runtime>(
         .map(|completion| completion.0)
 }
 
+/// The built-in model chosen for summaries. Without this, someone with the default setup and no
+/// Ollama had no AI in the task list, in the classification and in the questions.
+fn builtin_model<'a>(provider: &str, model: &'a str) -> Option<&'a str> {
+    let model = model.trim();
+    (matches!(provider, "builtin-ai" | "local-llama" | "localllama") && !model.is_empty()).then_some(model)
+}
+
+enum BuiltinError {
+    /// Out of time or cancelled.
+    Stopped(String),
+    /// Not downloaded, or it did not answer.
+    Failed(String),
+}
+
+async fn complete_with_builtin<R: Runtime>(
+    app: &AppHandle<R>,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    timeout: Duration,
+    cancel: Option<&CancellationToken>,
+) -> Result<String, BuiltinError> {
+    let app_data = app.path().app_data_dir().map_err(|error| BuiltinError::Failed(error.to_string()))?;
+    let options = crate::summary::summary_engine::GenerateOptions {
+        temperature: crate::summary::summary_engine::models::faithful_temperature(model),
+        ..Default::default()
+    };
+    let request = crate::summary::summary_engine::generate_with_builtin(
+        &app_data, model, system_prompt, user_prompt, options, cancel,
+    );
+    match tokio::time::timeout(timeout, request).await {
+        Ok(Ok(text)) if !text.trim().is_empty() => Ok(text),
+        Ok(Ok(_)) => Err(BuiltinError::Failed("empty answer".to_string())),
+        Ok(Err(error)) if cancel.is_some_and(CancellationToken::is_cancelled) => Err(BuiltinError::Stopped(error.to_string())),
+        Ok(Err(error)) => Err(BuiltinError::Failed(error.to_string())),
+        Err(_) => Err(BuiltinError::Stopped("tempo esgotado".to_string())),
+    }
+}
+
 /// Runs one prompt on the provider configured for summaries (same routing as
 /// the classifier). Returns the text and whether it left this machine.
 pub(crate) async fn complete_text<R: Runtime>(
@@ -243,13 +282,24 @@ pub(crate) async fn complete_text<R: Runtime>(
 ) -> Result<(String, bool), String> {
     let hint = crate::live_assist::load_summary_hint(pool).await;
     let provider = hint.provider.trim().to_ascii_lowercase();
+    if let Some(model) = builtin_model(&provider, &hint.model) {
+        match complete_with_builtin(app, model, system_prompt, user_prompt, timeout, cancel).await {
+            Ok(text) => return Ok((text, false)),
+            // A second model would double the wait of someone who has already waited long enough.
+            Err(BuiltinError::Stopped(error)) => return Err(error),
+            Err(BuiltinError::Failed(error)) => {
+                log::warn!("Built-in AI could not answer ({}); trying Ollama", clamp_chars(&error, 160));
+            }
+        }
+    }
     let uses_summary_model = matches!(
         provider.as_str(),
-        "ollama" | "openai" | "claude" | "groq" | "openrouter" | "custom-openai"
+        "ollama" | "openai" | "claude" | "groq" | "openrouter" | "custom-openai" | crate::meetily_plus::PROVIDER
     );
     // Same rule as live assist: a cloud summary provider is used as configured;
-    // anything else goes to local Ollama. With Ollama as the summary provider
-    // the summary model is used; with the built-in model, the live-assist one.
+    // the built-in model answers above; anything else goes to local Ollama. With
+    // Ollama as the summary provider the summary model is used, otherwise the
+    // live-assist one.
     let model = if uses_summary_model {
         String::new()
     } else {
@@ -258,7 +308,11 @@ pub(crate) async fn complete_text<R: Runtime>(
             .map(|settings| settings.model)
             .unwrap_or_default()
     };
-    let target = crate::live_assist::resolve_target(&hint, &model)?;
+    let target = if builtin_model(&provider, &hint.model).is_some() {
+        crate::live_assist::ollama_target(&hint, &model)
+    } else {
+        crate::live_assist::resolve_target(&hint, &model)?
+    };
     let client = reqwest::Client::new();
     let app_data = app.path().app_data_dir().ok();
     let request = crate::summary::llm_client::generate_summary(
@@ -281,6 +335,24 @@ pub(crate) async fn complete_text<R: Runtime>(
         Ok(Err(error)) => Err(error),
         Err(_) => Err("tempo esgotado".to_string()),
     }
+}
+
+/// Clients with a word that starts with the sounds of some word of the conversation: the
+/// transcription may have written the name wrong. Five sounds, because with three letters most
+/// names match something in a long meeting ("Vértice" and "ver").
+fn maybe_mentioned(clients: &[String], talk: &str) -> Vec<String> {
+    use crate::audio::transcription::vocabulary::sound_of;
+    let sounds = |text: &str| -> std::collections::HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().count() >= 3).map(sound_of).collect()
+    };
+    let said = sounds(talk);
+    let mentioned = |name: &str| {
+        sounds(name).iter().any(|sound| {
+            let start: String = sound.chars().take(5).collect();
+            if start.chars().count() < 5 { said.contains(&start) } else { said.iter().any(|word| word.starts_with(&start)) }
+        })
+    };
+    clients.iter().filter(|client| mentioned(client)).cloned().collect()
 }
 
 /// Model first (one retry on an invalid answer), heuristic after that.
@@ -367,6 +439,15 @@ pub async fn organize<R: Runtime>(
     meeting_id: &str,
     options: OrganizeOptions<'_>,
 ) -> Result<Outcome, String> {
+    crate::meetily_plus::for_meeting(meeting_id, organize_meeting(app, pool, meeting_id, options)).await
+}
+
+async fn organize_meeting<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+    options: OrganizeOptions<'_>,
+) -> Result<Outcome, String> {
     let _guard = ORGANIZE_LOCK.lock().await;
     if options.defer_while_recording && recording_active().await {
         return Ok(Outcome::Deferred);
@@ -405,12 +486,20 @@ pub async fn organize<R: Runtime>(
         categories: &settings.categories,
         evidence: &evidence,
     };
+    // The list only helps with the spelling of a name that was said. A cloud provider does not
+    // need to know the other clients.
+    let provider = crate::live_assist::load_summary_hint(pool).await.provider;
+    let listed = if crate::live_assist::provider_is_cloud(&provider) {
+        maybe_mentioned(&settings.known_clients, &evidence)
+    } else {
+        settings.known_clients.clone()
+    };
     let input = PromptInput {
         transcript: &transcript,
         summary: summary.as_deref(),
         context: context.as_deref(),
         date_label: &date_label,
-        known_clients: &settings.known_clients,
+        known_clients: &listed,
         categories: &settings.categories,
     };
     let (mut classification, from_model) = classify(app, pool, meeting_id, &input, &rules, options.cancel).await?;
@@ -834,6 +923,22 @@ mod tests {
             category: "Cliente".into(),
             tags: vec!["custos".into()],
         }
+    }
+
+    #[test]
+    fn a_cloud_provider_only_gets_clients_that_may_have_been_mentioned() {
+        let clients: Vec<String> = ["Aurora Têxtil", "Boreal", "KronoFlow", "Vértice"].iter().map(|name| name.to_string()).collect();
+        let talk = "O pessoal da Áurora pediu prazo, e o cronoflou ficou para depois. Vamos ver a solução técnica do porto.";
+        assert_eq!(maybe_mentioned(&clients, talk), vec!["Aurora Têxtil", "KronoFlow"]);
+        assert!(maybe_mentioned(&clients, "bom dia").is_empty());
+    }
+
+    #[test]
+    fn the_built_in_model_of_the_summary_also_answers_tasks_and_questions() {
+        assert_eq!(builtin_model("builtin-ai", "qwen3.5:4b"), Some("qwen3.5:4b"));
+        assert_eq!(builtin_model("builtin-ai", " "), None);
+        assert_eq!(builtin_model("ollama", "llama3.2"), None);
+        assert_eq!(builtin_model("openai", "gpt"), None);
     }
 
     #[test]

@@ -24,6 +24,8 @@ module.exports = {
   				'Arial',
   				'sans-serif'
   			],
+  			// Nome do app e títulos; ver @font-face em globals.css.
+  			brand: ['Figtree', 'system-ui', '-apple-system', '"Segoe UI Variable Text"', '"Segoe UI"', 'sans-serif'],
   			mono: [
   				'ui-monospace',
   				'"SF Mono"',
@@ -56,6 +58,10 @@ module.exports = {
   			brand: {
   				DEFAULT: 'hsl(var(--brand) / <alpha-value>)',
   				soft: 'hsl(var(--brand-soft) / <alpha-value>)'
+  			},
+  			voice: {
+  				you: 'hsl(var(--voice-you) / <alpha-value>)',
+  				'you-soft': 'hsl(var(--voice-you-soft) / <alpha-value>)'
   			},
   			recording: 'hsl(var(--recording) / <alpha-value>)',
   			success: {

@@ -8,6 +8,14 @@ use std::time::Duration;
 /// sample count and timestamp inside this module is expressed in it.
 const VAD_SAMPLE_RATE: u32 = 16000;
 
+/// The detector notices quiet first words late, and they were lost from the text. Each segment
+/// takes up to this much audio from before the 300 ms of padding the library already adds
+/// (2 s in all). It is done here and not with `pre_speech_pad`: the library drops the audio of a
+/// finished segment and panics when the padding of the next one reaches into it.
+const EXTRA_LOOKBACK_SAMPLES: usize = VAD_SAMPLE_RATE as usize * 17 / 10;
+/// Recent audio kept for that: the look-back plus the time the detector takes to report a start.
+const HISTORY_SAMPLES: usize = VAD_SAMPLE_RATE as usize * 4;
+
 /// Represents a complete speech segment detected by VAD
 #[derive(Debug, Clone)]
 pub struct SpeechSegment {
@@ -28,6 +36,11 @@ pub struct ContinuousVadProcessor {
     in_speech: bool,
     processed_samples: usize,
     speech_start_sample: usize,
+    history: VecDeque<f32>,
+    /// Audio from before the current segment, added to it when it ends.
+    lookback: Vec<f32>,
+    /// Where the last segment ended, so that no audio is sent twice.
+    last_segment_end_sample: usize,
     last_logged_state: bool,
     large_speech_buffer_warned: bool,
 }
@@ -82,6 +95,9 @@ impl ContinuousVadProcessor {
             in_speech: false,
             processed_samples: 0,
             speech_start_sample: 0,
+            history: VecDeque::with_capacity(HISTORY_SAMPLES + vad_chunk_size),
+            lookback: Vec::new(),
+            last_segment_end_sample: 0,
             last_logged_state: false,
             large_speech_buffer_warned: false,
         })
@@ -229,9 +245,10 @@ impl ContinuousVadProcessor {
                     real_sample_count
                 ));
             }
-            let samples = active_speech[..real_sample_count].to_vec();
-            let start_ms =
-                (self.speech_start_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
+            let mut samples = std::mem::take(&mut self.lookback);
+            let start_sample = self.speech_start_sample - samples.len();
+            samples.extend_from_slice(&active_speech[..real_sample_count]);
+            let start_ms = (start_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
             let end_ms = (real_end_sample as f64 / VAD_SAMPLE_RATE as f64) * 1000.0;
 
             debug!("VAD flush: Force-ending speech - start={}ms, end={}ms, duration={}ms, samples={}",
@@ -245,6 +262,7 @@ impl ContinuousVadProcessor {
             };
 
             self.speech_segments.push_back(segment);
+            self.last_segment_end_sample = real_end_sample;
             self.current_speech.clear();
             self.in_speech = false;
         }
@@ -263,6 +281,10 @@ impl ContinuousVadProcessor {
             warn!("VAD speech buffer exceeded 1,000,000 samples");
             self.large_speech_buffer_warned = true;
         }
+
+        self.history.extend(chunk.iter().copied());
+        let excess = self.history.len().saturating_sub(HISTORY_SAMPLES);
+        self.history.drain(..excess);
 
         let transitions = self.session.process(chunk).context("VAD processing failed")?;
 
@@ -287,6 +309,7 @@ impl ContinuousVadProcessor {
                     // surfaced once per recording, on the final segment — which landed at
                     // ~2x the file duration and sorted to the end of the transcript.
                     self.speech_start_sample = timestamp_ms * VAD_SAMPLE_RATE as usize / 1000;
+                    self.lookback = self.audio_before(self.speech_start_sample, chunk.len());
                     self.current_speech.clear();
                 }
                 VadTransition::SpeechEnd { start_timestamp_ms, end_timestamp_ms, samples } => {
@@ -305,10 +328,15 @@ impl ContinuousVadProcessor {
                         std::mem::take(&mut self.current_speech)
                     };
 
+                    let mut samples = std::mem::take(&mut self.lookback);
+                    let lookback_ms = samples.len() as f64 * 1000.0 / VAD_SAMPLE_RATE as f64;
                     if !speech_samples.is_empty() {
+                        samples.extend_from_slice(&speech_samples);
+                        self.last_segment_end_sample =
+                            end_timestamp_ms * VAD_SAMPLE_RATE as usize / 1000;
                         let segment = SpeechSegment {
-                            samples: speech_samples,
-                            start_timestamp_ms: start_timestamp_ms as f64,
+                            samples,
+                            start_timestamp_ms: start_timestamp_ms as f64 - lookback_ms,
                             end_timestamp_ms: end_timestamp_ms as f64,
                             confidence: 0.9, // VAD confidence
                         };
@@ -330,6 +358,23 @@ impl ContinuousVadProcessor {
 
         self.processed_samples += chunk.len();
         Ok(())
+    }
+
+    /// The audio right before `start_sample`, not going back into the previous segment.
+    /// `pending` is the length of the chunk already in the history but not yet counted.
+    fn audio_before(&self, start_sample: usize, pending: usize) -> Vec<f32> {
+        let history_start = (self.processed_samples + pending).saturating_sub(self.history.len());
+        let from = start_sample
+            .saturating_sub(EXTRA_LOOKBACK_SAMPLES)
+            .max(self.last_segment_end_sample)
+            .max(history_start);
+        if from >= start_sample {
+            return Vec::new();
+        }
+        self.history
+            .range(from - history_start..(start_sample - history_start).min(self.history.len()))
+            .copied()
+            .collect()
     }
 }
 
@@ -655,6 +700,32 @@ mod tests {
         let mut samples = vec![0.0f32; silence_samples];
         samples.extend_from_slice(&speech);
         samples
+    }
+
+    #[test]
+    fn segments_keep_the_audio_before_speech_without_repeating_it() {
+        // Speech from 20 s to 23 s and again 0.7 s later: the detector hears the first one
+        // late, and the look-back of the second reaches into the first.
+        let mut audio = generate_late_speech_audio(20.0, 3.0, 16000);
+        audio.extend(generate_late_speech_audio(0.7, 3.0, 16000));
+        audio.extend(vec![0.0f32; 32_000]);
+
+        let mut processor =
+            ContinuousVadProcessor::new(16000, 500).expect("Failed to create processor");
+        let mut segments = processor.process_audio(&audio).expect("process_audio failed");
+        segments.extend(processor.flush().expect("flush failed"));
+
+        assert_eq!(segments.len(), 2);
+        let first_start = segments[0].start_timestamp_ms;
+        assert!(
+            (17_500.0..=19_500.0).contains(&first_start),
+            "the first segment should carry the audio before the speech, starts at {first_start} ms"
+        );
+        assert!(segments[1].start_timestamp_ms >= segments[0].end_timestamp_ms);
+        for segment in &segments {
+            let from_times = (segment.end_timestamp_ms - segment.start_timestamp_ms) * 16.0;
+            assert!((segment.samples.len() as f64 - from_times).abs() <= 32.0);
+        }
     }
 
     /// `speech_start_sample` records where the current utterance began, so it can

@@ -22,6 +22,8 @@ export default function AnalyticsDataModal({ isOpen, onClose, onConfirmDisable }
             <h2 className="text-xl font-semibold text-foreground">O que os dados de uso coletam</h2>
           </div>
           <button
+            type="button"
+            aria-label="Fechar"
             onClick={onClose}
             className="text-muted-foreground/80 hover:text-muted-foreground transition-colors"
           >

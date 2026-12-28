@@ -25,13 +25,13 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
               ref={ref}
               type="button"
               className="flex items-center justify-center mb-2 cursor-pointer bg-transparent border-none p-0 hover:opacity-80 transition-opacity"
-              aria-label="About Meetily"
+              aria-label="Sobre o Meetily Live Plus"
             >
               {doodleSrc && doodleSrc !== failedSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={doodleSrc}
-                  alt="Meetily"
+                  alt="Meetily Live Plus"
                   width={40}
                   height={40}
                   className="w-10 h-10 object-contain"
@@ -40,7 +40,7 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
               ) : (
                 <Image
                   src="/logo-collapsed.png"
-                  alt="Meetily"
+                  alt="Meetily Live Plus"
                   width={40}
                   height={40}
                   className="object-contain"
@@ -54,11 +54,11 @@ const Logo = React.forwardRef<HTMLButtonElement, LogoProps>(
             <button
               ref={ref}
               type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md px-1.5 text-sm font-semibold tracking-tight text-foreground transition-colors duration-150 hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label="About Meetily"
+              className="inline-flex h-8 max-w-full items-center gap-2 rounded-md px-1.5 tracking-tight text-foreground transition-colors duration-150 hover:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Sobre o Meetily Live Plus"
             >
-              <span>Meetily</span>
-              <i className="font-normal not-italic text-muted-foreground">Live</i>
+              <Image src="/logo-collapsed.png" alt="" width={22} height={22} className="shrink-0" priority />
+              <span className="truncate font-brand text-[15px] font-extrabold">Meetily Live Plus</span>
             </button>
           </DialogTrigger>
         )}

@@ -10,6 +10,7 @@ import { RecordingStatusBar } from "./RecordingStatusBar";
 import { motion, AnimatePresence } from "framer-motion";
 import { TranscriptSegmentData } from "@/types";
 import { speakerDisplay } from "@/lib/speakerLabel";
+import { cn } from "@/lib/utils";
 import { namesOfOtherVoices, speakerChoices, type SpeakerChoice } from "@/lib/speakerChoices";
 import { SpeakerNamePicker } from "@/components/Speakers/SpeakerNamePicker";
 import { transcriptDisplayText } from "@/lib/transcriptText";
@@ -113,6 +114,13 @@ const TranscriptSegment = memo(function TranscriptSegment({
     currentOccurrence?: number;
 }) {
     const speakerLabel = speakerDisplay(speaker);
+    // As duas vozes da marca. Quem tem nome próprio fica neutro aqui: a cor de
+    // cada pessoa é da Conversa.
+    const voiceTone = speaker === 'mic' || speakerLabel === 'Você'
+        ? 'text-voice-you'
+        : speaker === 'system' || speakerLabel === 'Participantes'
+            ? 'text-brand'
+            : 'text-muted-foreground';
     const displayText = transcriptDisplayText(text);
     const content = findRanges && findRanges.length > 0
         ? splitByRanges(displayText, findRanges).map((part, index) =>
@@ -153,12 +161,12 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                 scope={renameScope}
                                 title="Dizer quem é esta voz"
                                 ariaLabel={`${speakerLabel}. Dizer quem é esta voz`}
-                                triggerClassName="mb-0.5 text-[11px] font-medium text-muted-foreground underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
+                                triggerClassName={cn('mb-0.5 text-[11px] font-semibold underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none', voiceTone)}
                             >
                                 {speakerLabel}
                             </SpeakerNamePicker>
                         ) : (
-                            <p className="text-[11px] font-medium text-muted-foreground mb-0.5">{speakerLabel}</p>
+                            <p className={cn('text-[11px] font-semibold mb-0.5', voiceTone)}>{speakerLabel}</p>
                         )
                     )}
                     {isStreaming ? (

@@ -84,6 +84,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   groq: 'Groq',
   openrouter: 'OpenRouter',
   'custom-openai': 'servidor compatível com OpenAI',
+  'meetily-plus': 'Meetily Plus (nuvem)',
   ollama: 'Ollama (local)',
   'builtin-ai': 'IA integrada (local)',
 };

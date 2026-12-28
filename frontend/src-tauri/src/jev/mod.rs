@@ -22,7 +22,49 @@ use settings::{PublicSettings, SettingsUpdate, StoredSettings, STORE_FILE, STORE
 const TEST_TIMEOUT: Duration = Duration::from_secs(15);
 const DECIDE_TIMEOUT: Duration = Duration::from_secs(20);
 
-pub fn load<R: Runtime>(app: &AppHandle<R>) -> StoredSettings {
+const SECRET: &str = "jev";
+
+/// Settings with the key, which lives in the system vault. A key still in `jev.json` (from
+/// an earlier version, or because the vault refused it) wins, and moves when it can.
+pub async fn load<R: Runtime>(app: &AppHandle<R>) -> StoredSettings {
+    let mut settings = read_store(app);
+    let Some(vault) = crate::secrets::vault() else { return settings };
+    if settings.has_key() {
+        let key = settings.api_key.clone().unwrap_or_default();
+        if vault.set(SECRET, &key).await.is_ok() {
+            if let Err(error) = write_store(app, &StoredSettings { api_key: None, ..settings.clone() }) {
+                log::warn!("Jev key is in the vault and still in the file: {error}");
+            }
+        }
+    } else {
+        match vault.get(SECRET).await {
+            Ok(key) => settings.api_key = key,
+            Err(error) => log::warn!("Jev key could not be read: {error}"),
+        }
+    }
+    settings
+}
+
+async fn save<R: Runtime>(app: &AppHandle<R>, settings: &StoredSettings) -> Result<(), String> {
+    let mut stored = settings.clone();
+    if let Some(vault) = crate::secrets::vault() {
+        match settings.api_key.as_deref().filter(|key| !key.is_empty()) {
+            Some(key) => {
+                if vault.set(SECRET, key).await.is_ok() {
+                    stored.api_key = None;
+                }
+            }
+            None => {
+                if vault.delete(SECRET).await.is_err() && vault.get(SECRET).await.is_ok() {
+                    return Err("Não foi possível apagar a chave do Jev.".to_string());
+                }
+            }
+        }
+    }
+    write_store(app, &stored)
+}
+
+fn read_store<R: Runtime>(app: &AppHandle<R>) -> StoredSettings {
     let Ok(store) = app.store(STORE_FILE) else {
         return StoredSettings::default();
     };
@@ -32,7 +74,7 @@ pub fn load<R: Runtime>(app: &AppHandle<R>) -> StoredSettings {
         .unwrap_or_default()
 }
 
-fn save<R: Runtime>(app: &AppHandle<R>, settings: &StoredSettings) -> Result<(), String> {
+fn write_store<R: Runtime>(app: &AppHandle<R>, settings: &StoredSettings) -> Result<(), String> {
     let store = app
         .store(STORE_FILE)
         .map_err(|_| "Não foi possível abrir as configurações do Jev.".to_string())?;
@@ -61,7 +103,7 @@ pub async fn decide_if_enabled<R: Runtime>(
     app: &AppHandle<R>,
     mut request: DecideRequest,
 ) -> Result<DecideResponse, JevError> {
-    let settings = load(app);
+    let settings = load(app).await;
     if !settings.enabled {
         return Err(JevError::Disabled);
     }
@@ -73,7 +115,7 @@ pub async fn decide_if_enabled<R: Runtime>(
 
 #[tauri::command]
 pub async fn jev_get_settings<R: Runtime>(app: AppHandle<R>) -> Result<PublicSettings, String> {
-    Ok(load(&app).to_public())
+    Ok(load(&app).await.to_public())
 }
 
 #[tauri::command]
@@ -85,7 +127,7 @@ pub async fn jev_save_settings<R: Runtime>(
     api_key: Option<String>,
     clear_key: Option<bool>,
 ) -> Result<PublicSettings, String> {
-    let current = load(&app);
+    let current = load(&app).await;
     let next = settings::apply_update(
         &current,
         SettingsUpdate {
@@ -96,7 +138,7 @@ pub async fn jev_save_settings<R: Runtime>(
             clear_key: clear_key.unwrap_or(false),
         },
     )?;
-    save(&app, &next)?;
+    save(&app, &next).await?;
     log::info!("Jev settings saved (enabled: {}, has key: {})", next.enabled, next.has_key());
     Ok(next.to_public())
 }
@@ -138,7 +180,7 @@ pub async fn jev_test_connection<R: Runtime>(
     app: AppHandle<R>,
     verify_key: Option<bool>,
 ) -> Result<TestResult, String> {
-    let settings = load(&app);
+    let settings = load(&app).await;
     Ok(run_test(&settings, verify_key.unwrap_or(false)).await)
 }
 

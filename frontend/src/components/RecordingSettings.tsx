@@ -9,6 +9,7 @@ import { cachedDeviceLabel } from '@/lib/audioDevices';
 import { toast } from 'sonner';
 import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { useConfig } from '@/contexts/ConfigContext';
+import { errorText } from '@/lib/errorText';
 
 export interface RecordingPreferences {
   device_selection_version: [number, number];
@@ -46,7 +47,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
         setPreferences(prefs);
       } catch (error) {
         console.error('Failed to load recording preferences:', error);
-        toast.error('Não foi possível carregar as preferências de gravação', { description: String(error) });
+        toast.error('Não foi possível carregar as preferências de gravação', { description: errorText(error) });
         // If loading fails, get default folder path
         try {
           const defaultPath = await invoke<string>('get_default_recordings_folder_path');
@@ -157,7 +158,7 @@ export function RecordingSettings({ onSave }: RecordingSettingsProps) {
     } catch (error) {
       console.error('Failed to save recording preferences:', error);
       toast.error("Não foi possível salvar os dispositivos preferidos", {
-        description: error instanceof Error ? error.message : String(error)
+        description: errorText(error)
       });
     } finally {
       setSaving(false);

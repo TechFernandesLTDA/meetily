@@ -29,10 +29,6 @@ function contrast(a: [number, number, number], b: [number, number, number]): num
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function blend(fg: [number, number, number], bg: [number, number, number], alpha: number): [number, number, number] {
-  return [0, 1, 2].map((i) => fg[i] * alpha + bg[i] * (1 - alpha)) as [number, number, number];
-}
-
 /** Variáveis do primeiro bloco `selector {` depois de `from`. */
 function block(selector: string, from = 0): { vars: Record<string, string>; end: number } {
   const start = css.indexOf(`${selector} {`, from);
@@ -54,8 +50,8 @@ const darkMore = block('.dark', lightMore.end);
 
 function backgrounds(theme: Record<string, string>) {
   const card = hslToRgb(parseHsl(theme.card));
-  // Balão "Você": bg-primary/15 sobre o cartão.
-  const mine = blend(hslToRgb(parseHsl(theme.primary)), card, 0.15);
+  // Balão "Você": bg-voice-you-soft.
+  const mine = hslToRgb(parseHsl(theme['voice-you-soft']));
   return [card, mine];
 }
 
@@ -82,6 +78,19 @@ describe('paleta das pessoas', () => {
     const values = Array.from({ length: SPEAKER_COLOR_COUNT }, (_, i) => light.vars[`speaker-${i + 1}`]);
     expect(new Set(values).size).toBe(SPEAKER_COLOR_COUNT);
   });
+});
+
+describe('as duas vozes da marca', () => {
+  for (const [name, theme] of [['claro', lightTheme], ['escuro', darkTheme]] as const) {
+    test(`${name}: "Você" e "Participantes" passam de 4,5:1 onde aparecem`, () => {
+      const rgb = (token: string) => hslToRgb(parseHsl(theme[token]));
+      for (const [text, bg] of [
+        ['voice-you', 'voice-you-soft'], ['voice-you', 'background'], ['voice-you', 'card'],
+        ['brand', 'brand-soft'], ['brand', 'background'],
+        ['foreground', 'voice-you-soft'], ['muted-foreground', 'voice-you-soft'],
+      ]) expect(contrast(rgb(text), rgb(bg)), `${text} sobre ${bg}`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
 });
 
 describe('cor de cada pessoa', () => {

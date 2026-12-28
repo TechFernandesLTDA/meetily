@@ -25,6 +25,7 @@ import {
   type MeetingFacets,
   type MeetingOrg,
 } from '@/lib/organize';
+import { errorText } from '@/lib/errorText';
 
 const NO_CATEGORY = '__none__';
 
@@ -277,7 +278,7 @@ export function ClassifyDialog({ meeting, open, onOpenChange, onSaved }: Classif
     } catch (error) {
       console.error('Failed to suggest classification:', error);
       toast.error('Não foi possível sugerir a classificação', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     } finally {
       setIsSuggesting(false);
@@ -302,7 +303,7 @@ export function ClassifyDialog({ meeting, open, onOpenChange, onSaved }: Classif
     } catch (error) {
       console.error('Failed to save classification:', error);
       toast.error('Não foi possível salvar a classificação', {
-        description: error instanceof Error ? error.message : String(error),
+        description: errorText(error),
       });
     } finally {
       setIsSaving(false);

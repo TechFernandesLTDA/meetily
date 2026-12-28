@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ pub struct SidecarManager {
     stdin_writer: Arc<Mutex<Option<ChildStdin>>>,
 
     /// Stdout reader for receiving responses
-    stdout_reader: Arc<Mutex<Option<BufReader<ChildStdout>>>>,
+    stdout_reader: Arc<Mutex<Option<ResponseReader>>>,
 
     /// Held for one whole request/response exchange. The sidecar answers on a single
     /// stdout stream with no request id, so a second writer must not get in between a
@@ -57,6 +57,60 @@ pub struct SidecarManager {
 
     /// Idle timeout in seconds (configurable via env var)
     idle_timeout_secs: u64,
+}
+
+/// Ids only grow, across restarts of the sidecar too.
+static LAST_REQUEST_ID: AtomicU64 = AtomicU64::new(0);
+
+/// Last line of the sidecar before it exits by itself.
+const GOODBYE: &str = r#"{"type":"goodbye"}"#;
+
+struct ResponseReader {
+    stdout: BufReader<ChildStdout>,
+    /// Start of a line whose reader gave up. Kept, or the next one would read half a response.
+    partial: Vec<u8>,
+}
+
+async fn write_line(stdin: &Mutex<Option<ChildStdin>>, line: &str) -> Result<()> {
+    let mut stdin = stdin.lock().await;
+    let stdin = stdin.as_mut().ok_or_else(|| anyhow!("Sidecar not running"))?;
+    stdin.write_all(line.as_bytes()).await.context("Failed to write request to stdin")?;
+    stdin.write_all(b"\n").await.context("Failed to write newline")?;
+    stdin.flush().await.context("Failed to flush stdin")
+}
+
+/// Tells the sidecar to stop when the caller gives up on the answer (its own timeout, a
+/// cancelled run). Without this the model kept writing, and the next request read that answer
+/// as its own: the tasks of one meeting could end up in another.
+struct AbandonGuard {
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
+    id: u64,
+    answered: bool,
+}
+
+impl Drop for AbandonGuard {
+    fn drop(&mut self) {
+        if self.answered {
+            return;
+        }
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let (stdin, id) = (self.stdin.clone(), self.id);
+            runtime.spawn(async move {
+                let _ = write_line(&stdin, &serde_json::json!({ "type": "cancel", "id": id }).to_string()).await;
+            });
+        }
+    }
+}
+
+/// The answer to `id`, or an error that has no id. Late answers and pongs belong to others.
+fn answers(line: &str, id: u64) -> bool {
+    match serde_json::from_str::<serde_json::Value>(line) {
+        Ok(response) => match response.get("type").and_then(|kind| kind.as_str()) {
+            Some("pong") => false,
+            _ => response.get("id").and_then(|value| value.as_u64()).map_or(true, |answered| answered == id),
+        },
+        Err(_) => true,
+    }
 }
 
 /// RAII guard for tracking active requests
@@ -332,7 +386,7 @@ impl SidecarManager {
 
         {
             let mut stdout_lock = self.stdout_reader.lock().await;
-            *stdout_lock = Some(BufReader::new(stdout));
+            *stdout_lock = Some(ResponseReader { stdout: BufReader::new(stdout), partial: Vec::new() });
         }
 
         // Update state
@@ -354,44 +408,44 @@ impl SidecarManager {
         Ok(())
     }
 
-    /// Send a request to the sidecar and wait for response
-    pub async fn send_request(&self, request_json: String, timeout: Duration) -> Result<String> {
+    /// Send a request to the sidecar and wait for its response
+    pub async fn send_request(&self, mut request: serde_json::Value, timeout: Duration) -> Result<String> {
         // Track active request
         let _guard = RequestGuard::new(self.active_request_count.clone());
 
-        // One exchange at a time: the response read below must be the answer to the
-        // request written here. `shutdown()` does not take this lock, so the timeout
+        // One exchange at a time. `shutdown()` does not take this lock, so the timeout
         // branch can still stop the sidecar while it is held.
         let _exchange = self.exchange_lock.lock().await;
 
-        // Write request to stdin
-        {
-            let mut stdin_lock = self.stdin_writer.lock().await;
-            let stdin = stdin_lock
-                .as_mut()
-                .ok_or_else(|| anyhow!("Sidecar not running"))?;
-
-            stdin
-                .write_all(request_json.as_bytes())
-                .await
-                .context("Failed to write request to stdin")?;
-            stdin
-                .write_all(b"\n")
-                .await
-                .context("Failed to write newline")?;
-            stdin.flush().await.context("Failed to flush stdin")?;
+        let id = LAST_REQUEST_ID.fetch_add(1, Ordering::SeqCst) + 1;
+        request["id"] = id.into();
+        let mut abandoned = AbandonGuard { stdin: self.stdin_writer.clone(), id, answered: false };
+        if let Err(error) = write_line(&self.stdin_writer, &request.to_string()).await {
+            // The process is gone: the next call starts another one.
+            self.is_healthy.store(false, Ordering::SeqCst);
+            return Err(error);
         }
 
-        // Read response from stdout with timeout
-        match tokio::time::timeout(timeout, self.read_response()).await {
-            Ok(Ok(response)) => {
+        let own_response = async {
+            loop {
+                let line = self.read_response().await?;
+                if answers(&line, id) {
+                    return Ok::<String, anyhow::Error>(line);
+                }
+                log::info!("Discarded a late answer of the sidecar");
+            }
+        };
+        match tokio::time::timeout(timeout, own_response).await {
+            Ok(result) => {
+                abandoned.answered = true;
+                let response = result?;
                 self.update_activity().await;
                 Ok(response)
             }
-            Ok(Err(e)) => Err(e),
             Err(_) => {
                 // Timeout reached - shutdown sidecar to stop generation
                 log::error!("Request timeout after {:?}, shutting down sidecar", timeout);
+                abandoned.answered = true;
                 if let Err(shutdown_err) = self.shutdown().await {
                     log::error!("Failed to shutdown sidecar after timeout: {}", shutdown_err);
                 }
@@ -400,24 +454,24 @@ impl SidecarManager {
         }
     }
 
-    /// Read a single line response from stdout
+    /// Read a single line response from stdout. Safe to give up on halfway.
     async fn read_response(&self) -> Result<String> {
         let mut stdout_lock = self.stdout_reader.lock().await;
         let reader = stdout_lock
             .as_mut()
             .ok_or_else(|| anyhow!("Sidecar not running"))?;
-
-        let mut line = String::new();
         reader
-            .read_line(&mut line)
+            .stdout
+            .read_until(b'\n', &mut reader.partial)
             .await
             .context("Failed to read response from stdout")?;
-
-        if line.is_empty() {
-            return Err(anyhow!("Sidecar closed stdout (process may have crashed)"));
+        let line = std::mem::take(&mut reader.partial);
+        let line = String::from_utf8_lossy(&line).trim().to_string();
+        if line.is_empty() || line == GOODBYE {
+            self.is_healthy.store(false, Ordering::SeqCst);
+            return Err(anyhow!("Sidecar stopped"));
         }
-
-        Ok(line.trim().to_string())
+        Ok(line)
     }
 
     /// Send ping to keep sidecar alive
@@ -432,27 +486,18 @@ impl SidecarManager {
         // started after the health loop looked at the active request count.
         let _exchange = self.exchange_lock.lock().await;
 
-        // Write request
-        {
-            let mut stdin_lock = self.stdin_writer.lock().await;
-            if let Some(stdin) = stdin_lock.as_mut() {
-                stdin.write_all(request.as_bytes()).await?;
-                stdin.write_all(b"\n").await?;
-                stdin.flush().await?;
-            } else {
-                return Err(anyhow!("Sidecar not running"));
+        write_line(&self.stdin_writer, &request).await?;
+
+        // Skips the answer of a request somebody gave up on.
+        tokio::time::timeout(timeout, async {
+            loop {
+                let response: serde_json::Value = serde_json::from_str(&self.read_response().await?)?;
+                if response.get("type").and_then(|kind| kind.as_str()) == Some("pong") {
+                    return Ok(());
+                }
             }
-        }
-
-        // Read response
-        let response = tokio::time::timeout(timeout, self.read_response()).await??;
-
-        let resp: serde_json::Value = serde_json::from_str(&response)?;
-        if resp.get("type").and_then(|t| t.as_str()) == Some("pong") {
-            Ok(())
-        } else {
-            Err(anyhow!("Unexpected ping response: {}", response))
-        }
+        })
+        .await?
     }
 
     /// Gracefully shutdown the sidecar
@@ -683,5 +728,19 @@ impl Drop for SidecarManager {
         // Note: Actual cleanup happens in shutdown() method
         // We can't do async work in Drop, so this is best-effort
         log::debug!("SidecarManager dropped");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_its_own_answer_reaches_a_request() {
+        assert!(answers(r#"{"type":"response","id":7,"text":"a","error":null}"#, 7));
+        assert!(!answers(r#"{"type":"response","id":6,"text":"a","error":null}"#, 7));
+        assert!(!answers(r#"{"type":"pong"}"#, 7));
+        // The engine could not even read the request, so it has no id to give back.
+        assert!(answers(r#"{"type":"error","message":"Invalid request"}"#, 7));
     }
 }

@@ -5,9 +5,9 @@ import { Switch } from "./ui/switch"
 import { FolderOpen } from "lucide-react"
 import { invoke } from "@tauri-apps/api/core"
 import Analytics from "@/lib/analytics"
-import AnalyticsConsentSwitch from "./AnalyticsConsentSwitch"
 import { useConfig, NotificationSettings } from "@/contexts/ConfigContext"
 import { ThemeSwitch } from "@/components/Shell/ThemeSwitch"
+import { PrivacyPolicyLink } from "./PrivacyPolicyLink"
 
 export function PreferenceSettings() {
   const {
@@ -164,10 +164,10 @@ export function PreferenceSettings() {
       <div className="bg-card rounded-xl border border-border p-5">
         <div className="flex items-center justify-between gap-6">
           <div className="min-w-0">
-            <h2 className="text-sm font-medium">Notificações</h2>
+            <h2 id="notifications-label" className="text-sm font-medium">Notificações</h2>
             <p className="mt-0.5 text-[13px] text-muted-foreground">Ative ou desative as notificações de início e fim de reunião</p>
           </div>
-          <Switch checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
+          <Switch aria-labelledby="notifications-label" checked={notificationsEnabledValue} onCheckedChange={setNotificationsEnabled} />
         </div>
       </div>
 
@@ -180,8 +180,8 @@ export function PreferenceSettings() {
 
         <div className="space-y-4">
           {/* Database Location */}
-          {/* <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">Banco de dados</div>
+          <div className="p-4 border rounded-lg bg-muted">
+            <div className="text-sm font-medium mb-2">Dados do app: banco e modelos</div>
             <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
               {storageLocations?.database || 'Carregando...'}
             </div>
@@ -192,22 +192,7 @@ export function PreferenceSettings() {
               <FolderOpen className="w-4 h-4" />
               Abrir pasta
             </button>
-          </div> */}
-
-          {/* Models Location */}
-          {/* <div className="p-4 border rounded-lg bg-muted">
-            <div className="font-medium mb-2">Modelos Whisper</div>
-            <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
-              {storageLocations?.models || 'Carregando...'}
-            </div>
-            <button
-              onClick={() => handleOpenFolder('models')}
-              className="flex items-center gap-2 px-3 py-2 text-sm border border-border rounded-md hover:bg-muted transition-colors"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Abrir pasta
-            </button>
-          </div> */}
+          </div>
 
           {/* Recordings Location */}
           <div className="p-4 border rounded-lg bg-muted">
@@ -224,18 +209,11 @@ export function PreferenceSettings() {
             </button>
           </div>
         </div>
-
-        <div className="mt-4 p-3 bg-brand-soft rounded-md">
-          <p className="text-xs text-brand">
-            <strong>Observação:</strong> o banco de dados e os modelos ficam juntos na pasta de dados do app.
-          </p>
-        </div>
       </div>
 
-      {/* Analytics Section */}
-      <div className="bg-card rounded-xl border border-border p-5">
-        <AnalyticsConsentSwitch />
-      </div>
+      <p className="px-1 text-[13px] text-muted-foreground">
+        O Meetily Live Plus não coleta dados de uso. <PrivacyPolicyLink />
+      </p>
     </div>
   )
 }

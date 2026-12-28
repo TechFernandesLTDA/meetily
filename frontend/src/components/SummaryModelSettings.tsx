@@ -83,7 +83,6 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
     const setupListener = async () => {
       const { listen } = await import('@tauri-apps/api/event');
       const unlisten = await listen<ModelConfig>('model-config-updated', (event) => {
-        console.log('SummaryModelSettings received model-config-updated event:', event.payload);
         setModelConfig(event.payload);
       });
 
@@ -127,10 +126,10 @@ export function SummaryModelSettings({ refetchTrigger }: SummaryModelSettingsPro
       <div className="bg-card rounded-xl border border-border p-5">
         <div className="flex items-center justify-between gap-6">
           <div className="min-w-0">
-            <h2 className="text-sm font-medium">Resumo automático</h2>
+            <h2 id="auto-summary-label" className="text-sm font-medium">Resumo automático</h2>
             <p className="mt-0.5 text-[13px] text-muted-foreground">Gera o resumo automaticamente quando a reunião termina</p>
           </div>
-          <Switch checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />
+          <Switch aria-labelledby="auto-summary-label" checked={isAutoSummary} onCheckedChange={toggleIsAutoSummary} />
         </div>
       </div>
 

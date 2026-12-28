@@ -1,0 +1,11 @@
+app-atual	beam=5,temp=0.1
+app-high	beam=3,temp=0.2
+app-medium	beam=2,temp=0.3
+app-low	beam=1,temp=0.4
+beam5-t0	beam=5,temp=0
+beam3-t0	beam=3,temp=0
+beam2-t0	beam=2,temp=0
+greedy-t0	strategy=greedy,best_of=1,temp=0
+beam5-t0-best5	beam=5,temp=0,best_of=5
+beam5-t0-palavra	beam=5,temp=0,split_word=1
+beam5-t0-semcorte	beam=5,temp=0,max_len=0

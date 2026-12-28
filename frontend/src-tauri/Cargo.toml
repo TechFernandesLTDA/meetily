@@ -163,6 +163,19 @@ tauri-plugin-global-shortcut = "=2.3.1"
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "=2.3.7"
 
+# API keys in the system vault. zbus on Linux: the release is cross-built, without libdbus.
+[target.'cfg(target_os = "macos")'.dependencies.keyring]
+version = "3.6.3"
+features = ["apple-native"]
+
+[target.'cfg(target_os = "windows")'.dependencies.keyring]
+version = "3.6.3"
+features = ["windows-native"]
+
+[target.'cfg(target_os = "linux")'.dependencies.keyring]
+version = "3.6.3"
+features = ["async-secret-service", "crypto-rust", "tokio"]
+
 # macOS-specific dependencies with Metal GPU acceleration
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri = { version = "2.6.2", features = ["protocol-asset", "macos-private-api", "tray-icon", "image-png"] }

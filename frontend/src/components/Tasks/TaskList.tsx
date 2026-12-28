@@ -41,7 +41,7 @@ export const DIRECTION_LABELS: Record<TaskDirection, string> = {
 };
 
 const DUE_CLASSES = {
-  overdue: 'bg-destructive/10 text-destructive',
+  overdue: 'bg-danger-soft text-danger',
   today: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
   soon: 'bg-muted text-foreground',
   later: 'bg-muted text-muted-foreground',

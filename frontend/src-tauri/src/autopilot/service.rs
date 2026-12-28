@@ -17,12 +17,12 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::state::AppState;
 
 use super::model::{
-    AutopilotSettings, Wanted, STATE_DONE, STATE_FAILED, STATE_OFF, STATE_RUNNING, STATE_SKIPPED, STATUS_DONE,
+    AutopilotSettings, Extraction, Wanted, STATE_DONE, STATE_FAILED, STATE_OFF, STATE_RUNNING, STATE_SKIPPED, STATUS_DONE,
     STATUS_FAILED, STATUS_PARTIAL, STATUS_SKIPPED, STEP_EMAIL, STEP_RUN, STEP_SUMMARY, STEP_TASKS, STEP_TITLE_TAGS,
 };
 use super::parse::parse_extraction;
 use super::plan::{plan_target, Configured, LocalChoice, Plan};
-use super::prompt::{build_user_prompt, RETRY_SUFFIX, SYSTEM_PROMPT};
+use super::prompt::{agreed_block, build_user_prompt, signed_by_the_user, RETRY_SUFFIX, SYSTEM_PROMPT};
 use super::store;
 
 pub const EVENT_PROGRESS: &str = "autopilot-progress";
@@ -124,7 +124,7 @@ async fn ask_extraction<E: Engine>(
     plan: &Plan,
     prompt: &str,
     wanted: &Wanted,
-) -> Result<super::model::Extraction, String> {
+) -> Result<Extraction, String> {
     // A retry costs credits, so only local models get one.
     let attempts = if plan.paid { 1 } else { 2 };
     let mut last_error = "resposta inválida".to_string();
@@ -152,6 +152,94 @@ async fn ask_extraction<E: Engine>(
     Err(last_error)
 }
 
+/// Adds what a part of the meeting gave. When the same task comes back, the last deadline wins.
+fn merge_part(all: &mut Extraction, part: Extraction) {
+    use crate::transcript_parts::same_item;
+    let owner_key = |owner: &Option<String>| owner.as_deref().map(crate::organize::text::fold);
+    // Only against the parts before: inside one answer the model already told them apart.
+    let before = all.tasks.len();
+    for task in part.tasks {
+        let known = all.tasks[..before].iter_mut().find(|known| {
+            let same_owner = known.owner.is_none() || task.owner.is_none() || owner_key(&known.owner) == owner_key(&task.owner);
+            same_owner && same_item(&known.text, &task.text)
+        });
+        match known {
+            Some(known) => {
+                known.due = task.due.or(known.due.take());
+                known.owner = task.owner.or(known.owner.take());
+            }
+            None => all.tasks.push(task),
+        }
+    }
+    for (list, items) in [(&mut all.decisions, part.decisions), (&mut all.pending, part.pending)] {
+        let before = list.len();
+        for item in items {
+            if !list[..before].iter().any(|known| same_item(known, &item)) {
+                list.push(item);
+            }
+        }
+    }
+}
+
+/// The tasks and decisions come first, in parts when the meeting is long. The title, tags and
+/// e-mail come after, from the summary and from what was found.
+/// The flag says that a part could not be read.
+async fn extract<E: Engine>(
+    engine: &E,
+    plan: &Plan,
+    transcript: &str,
+    summary: Option<&str>,
+    wanted: &Wanted,
+    meeting_day: chrono::NaiveDate,
+    me: &str,
+) -> Result<(Extraction, bool), String> {
+    let parts = crate::transcript_parts::split(transcript, crate::transcript_parts::PART_CHARS);
+    // The e-mail repeats the tasks. Written in the same answer, a local model gave some of them to
+    // other people; a paid provider gets one call, because each one costs.
+    let rest = Wanted { tasks: false, ..*wanted };
+    let one_call = parts.len() == 1 && (plan.paid || !rest.email);
+    if one_call || !wanted.tasks {
+        let prompt = build_user_prompt(transcript, summary, None, wanted, meeting_day);
+        return Ok((ask_extraction(engine, plan, &prompt, wanted).await?, false));
+    }
+    let only_tasks = Wanted { tasks: true, ..Wanted::default() };
+    let mut all = Extraction::default();
+    let mut failed = 0;
+    let mut last_error = String::new();
+    for part in &parts {
+        // Without the summary: it would bring the tasks of the whole meeting into every part.
+        let prompt = build_user_prompt(part, None, None, &only_tasks, meeting_day);
+        match ask_extraction(engine, plan, &prompt, &only_tasks).await {
+            Ok(found) => merge_part(&mut all, found),
+            Err(error) => {
+                failed += 1;
+                last_error = error;
+            }
+        }
+    }
+    if failed == parts.len() {
+        return Err(last_error);
+    }
+    // Open in one part and settled in another.
+    let Extraction { tasks, decisions, pending, .. } = &mut all;
+    pending.retain(|item| {
+        let settled = tasks.iter().map(|task| &task.text).chain(decisions.iter());
+        !settled.into_iter().any(|known| crate::transcript_parts::same_item(known, item))
+    });
+    if rest.any() {
+        let agreed = agreed_block(&all.tasks, &all.decisions, me);
+        let prompt = build_user_prompt(transcript, summary, Some(&agreed), &rest, meeting_day);
+        // The tasks are already safe; without this answer only the title and the e-mail are missing.
+        if let Ok(found) = ask_extraction(engine, plan, &prompt, &rest).await {
+            all.title = found.title;
+            all.tags = found.tags;
+            all.email_subject = found.email_subject;
+            all.email_body = found.email_body;
+        }
+    }
+    Ok((all, failed > 0))
+}
+
 pub(super) async fn pipeline<E: Engine>(
     engine: &E,
     pool: &SqlitePool,
@@ -159,7 +247,7 @@ pub(super) async fn pipeline<E: Engine>(
     settings: &AutopilotSettings,
     configured: &Configured,
     local: Option<&LocalChoice>,
-    today: &str,
+    meeting_day: chrono::NaiveDate,
 ) -> Result<Outcome, String> {
     let db = |e: sqlx::Error| {
         log::error!("Autopilot: database error: {}", e);
@@ -215,9 +303,16 @@ pub(super) async fn pipeline<E: Engine>(
     // 2. Extraction (tasks, decisions, pending, title, tags, e-mail) in one call
     let wanted = settings.wanted();
     if wanted.any() {
-        let prompt = build_user_prompt(&transcript, summary.as_deref(), &wanted, today);
-        match ask_extraction(engine, &plan, &prompt, &wanted).await {
-            Ok(extraction) => {
+        let me = crate::workspace::load_settings(pool).await.map(|settings| settings.user_name).unwrap_or_default();
+        match extract(engine, &plan, &transcript, summary.as_deref(), &wanted, meeting_day, &me).await {
+            Ok((mut extraction, incomplete)) => {
+                if incomplete {
+                    notes.push("Uma parte da reunião não pôde ser lida: confira as tarefas.");
+                }
+                for due in extraction.tasks.iter_mut().filter_map(|task| task.due.as_mut()) {
+                    *due = crate::workspace::tasks::due_with_date(due, meeting_day);
+                }
+                extraction.email_body = extraction.email_body.map(|body| signed_by_the_user(&body, &me));
                 store::save_extraction(pool, meeting_id, &extraction).await.map_err(db)?;
                 if wanted.tasks {
                     steps.insert(STEP_TASKS.to_string(), STATE_DONE.to_string());
@@ -314,7 +409,11 @@ impl<R: Runtime> Engine for TauriEngine<R> {
                 plan.ollama_endpoint.as_deref(),
                 plan.custom_endpoint.as_deref(),
                 plan.max_tokens,
-                plan.temperature,
+                plan.temperature.or_else(|| {
+                    (provider == crate::summary::LLMProvider::BuiltInAI)
+                        .then(|| crate::summary::summary_engine::models::faithful_temperature(&plan.model))
+                        .flatten()
+                }),
                 plan.top_p,
                 app_data.as_ref(),
                 None,
@@ -348,6 +447,12 @@ impl<R: Runtime> Engine for TauriEngine<R> {
                 }
                 _ => {}
             }
+            let language = crate::summary::service::SummaryService::automatic_summary_language(
+                &self.pool,
+                meeting_id,
+                transcript,
+            )
+            .await;
             crate::summary::commands::api_process_transcript(
                 self.app.clone(),
                 self.app.state::<AppState>(),
@@ -359,7 +464,7 @@ impl<R: Runtime> Engine for TauriEngine<R> {
                 None,
                 None,
                 Some(template_id.to_string()),
-                None,
+                language,
                 None,
             )
             .await?;
@@ -522,8 +627,14 @@ async fn run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bool) -> 
         pool: pool.clone(),
         summary_grace: if forced { Duration::ZERO } else { SUMMARY_GRACE },
     };
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let outcome = pipeline(&engine, &pool, meeting_id, &settings, &configured, local.as_ref(), &today).await;
+    // "Sexta" is the Friday after the meeting, not after the day the autopilot runs.
+    let meeting_day = store::meeting_day(&pool, meeting_id)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| chrono::Local::now().date_naive());
+    let work = pipeline(&engine, &pool, meeting_id, &settings, &configured, local.as_ref(), meeting_day);
+    let outcome = crate::meetily_plus::for_meeting(meeting_id, work).await;
     let status = match &outcome {
         Ok(Outcome::Skipped(_)) => STATUS_SKIPPED.to_string(),
         Ok(Outcome::Finished(status)) => status.clone(),
@@ -622,7 +733,11 @@ mod tests {
         }
     }
 
-    const GOOD: &str = r#"{"tarefas":[{"texto":"Enviar proposta","responsavel":"Ana","prazo":"2026-12-01"}],"decisoes":["Adotar plano B"],"pendencias":["Definir orcamento"],"titulo":"Revisao do plano","etiquetas":["plano"],"email":{"assunto":"Resumo","corpo":"Ola, segue o resumo."}}"#;
+    fn meeting_day() -> chrono::NaiveDate {
+        chrono::NaiveDate::from_ymd_opt(2026, 11, 20).unwrap()
+    }
+
+    const GOOD: &str = r#"{"tarefas":[{"texto":"Enviar proposta","responsavel":"Ana","prazo":"terça-feira"}],"decisoes":["Adotar plano B"],"pendencias":["Definir orcamento"],"titulo":"Revisao do plano","etiquetas":["plano"],"email":{"assunto":"Resumo","corpo":"Ola, segue o resumo."}}"#;
 
     async fn pool_with_meeting(words: usize) -> SqlitePool {
         let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
@@ -659,16 +774,20 @@ mod tests {
     #[tokio::test]
     async fn runs_every_step_and_applies_title_and_tags() {
         let pool = pool_with_meeting(80).await;
-        let engine = FakeEngine::new(vec![Ok(GOOD.to_string())], Ok("# Resumo sintetico".to_string()));
-        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let engine = FakeEngine::new(vec![Ok(GOOD.to_string()), Ok(GOOD.to_string())], Ok("# Resumo sintetico".to_string()));
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
         assert_eq!(outcome, Outcome::Finished(STATUS_DONE.to_string()));
         assert_eq!(engine.summarize_calls.load(Ordering::SeqCst), 1);
-        // One extraction call for tasks + title/tags + e-mail together.
-        assert_eq!(engine.complete_calls.load(Ordering::SeqCst), 1);
-        assert!(engine.prompts.lock().unwrap()[0].contains("# Resumo sintetico"));
+        // The tasks first; then the title and the e-mail, from the tasks found and the summary.
+        assert_eq!(engine.complete_calls.load(Ordering::SeqCst), 2);
+        {
+            let prompts = engine.prompts.lock().unwrap();
+            assert!(prompts[1].contains("# Resumo sintetico") && prompts[1].contains("- Tarefa: Enviar proposta (Ana, terça-feira)"));
+        }
         let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
         assert_eq!(result.status, STATUS_DONE);
         assert_eq!(result.tasks[0].owner.as_deref(), Some("Ana"));
+        assert_eq!(result.tasks[0].due.as_deref(), Some("terça-feira (24/11)"));
         assert_eq!(result.decisions, vec!["Adotar plano B"]);
         assert_eq!(result.pending, vec!["Definir orcamento"]);
         assert_eq!(result.email_body.as_deref(), Some("Ola, segue o resumo."));
@@ -681,6 +800,35 @@ mod tests {
         let events = engine.events.lock().unwrap();
         assert_eq!(events.first(), Some(&(STEP_RUN.to_string(), STATE_RUNNING.to_string())));
         assert!(events.iter().any(|(step, state)| step == STEP_SUMMARY && state == STATE_DONE));
+    }
+
+    #[tokio::test]
+    async fn a_long_meeting_is_read_to_the_middle() {
+        let pool = pool_with_meeting(80).await;
+        let filler = "Ana: conversa sem compromisso sobre o painel de vendas\n".repeat(420);
+        let long = format!("{filler}Bia: eu envio a proposta revisada até sexta\n{filler}Ana: fechado\n{filler}");
+        sqlx::query("UPDATE transcripts SET transcript = ? WHERE id = 't1'").bind(&long).execute(&pool).await.unwrap();
+        let part = |due: &str| format!(r#"{{"tarefas":[{{"texto":"Enviar a proposta revisada","responsavel":"Bia","prazo":"{due}"}}],"decisoes":[],"pendencias":["enviar proposta revisada"]}}"#);
+        let empty = r#"{"tarefas":[],"decisoes":["Manter o preço"],"pendencias":[]}"#.to_string();
+        let parts = crate::transcript_parts::split(&long, crate::transcript_parts::PART_CHARS).len();
+        assert!(parts >= 4);
+        let mut answers = vec![Ok(part("quinta")), Ok(part("sexta"))];
+        answers.extend((2..parts).map(|_| Ok(empty.clone())));
+        answers.push(Ok(r#"{"titulo":"Proposta da Bia","etiquetas":["vendas"],"email":{"assunto":"S","corpo":"B"}}"#.to_string()));
+        let engine = FakeEngine::new(answers, Ok("# Resumo".to_string()));
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
+        assert_eq!(outcome, Outcome::Finished(STATUS_DONE.to_string()));
+        let prompts = engine.prompts.lock().unwrap();
+        assert_eq!(prompts.len(), parts + 1);
+        assert!(prompts[..parts].iter().any(|prompt| prompt.contains("eu envio a proposta revisada")));
+        assert!(prompts[parts].contains("- Tarefa: Enviar a proposta revisada (Bia, sexta)"));
+        let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
+        // The same task in two parts is one task, with the last deadline agreed.
+        assert_eq!(result.tasks.len(), 1);
+        assert_eq!(result.tasks[0].due.as_deref(), Some("sexta (27/11)"));
+        assert_eq!(result.decisions, vec!["Manter o preço"]);
+        assert!(result.pending.is_empty());
+        assert_eq!(result.suggested_title.as_deref(), Some("Proposta da Bia"));
     }
 
     #[test]
@@ -696,8 +844,8 @@ mod tests {
     async fn manual_title_is_kept_but_suggestion_is_stored() {
         let pool = pool_with_meeting(80).await;
         sqlx::query("UPDATE meetings SET title = 'Meu titulo', title_source = 'manual' WHERE id = 'm1'").execute(&pool).await.unwrap();
-        let engine = FakeEngine::new(vec![Ok(GOOD.to_string())], Ok("r".to_string()));
-        pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let engine = FakeEngine::new(vec![Ok(GOOD.to_string()), Ok(GOOD.to_string())], Ok("r".to_string()));
+        pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
         let title: String = sqlx::query_scalar("SELECT title FROM meetings WHERE id = 'm1'").fetch_one(&pool).await.unwrap();
         assert_eq!(title, "Meu titulo");
         let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
@@ -720,7 +868,7 @@ mod tests {
             step_email: false,
             ..AutopilotSettings::default()
         };
-        let outcome = pipeline(&engine, &pool, "m1", &settings, &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let outcome = pipeline(&engine, &pool, "m1", &settings, &configured("ollama", ""), None, meeting_day()).await.unwrap();
         assert_eq!(outcome, Outcome::Finished(STATUS_DONE.to_string()));
         assert_eq!(engine.summarize_calls.load(Ordering::SeqCst), 0);
         let prompt = engine.prompts.lock().unwrap()[0].clone();
@@ -737,7 +885,7 @@ mod tests {
     async fn no_key_and_no_local_model_does_nothing_and_says_so() {
         let pool = pool_with_meeting(80).await;
         let engine = FakeEngine::new(vec![], Ok("r".to_string()));
-        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("openai", ""), None, "2026-11-20").await.unwrap();
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("openai", ""), None, meeting_day()).await.unwrap();
         assert!(matches!(outcome, Outcome::Skipped(_)));
         assert_eq!(engine.summarize_calls.load(Ordering::SeqCst), 0);
         assert_eq!(engine.complete_calls.load(Ordering::SeqCst), 0);
@@ -749,13 +897,13 @@ mod tests {
     #[tokio::test]
     async fn no_key_uses_the_local_model_when_there_is_one() {
         let pool = pool_with_meeting(80).await;
-        let engine = FakeEngine::new(vec![Ok(GOOD.to_string())], Ok("r".to_string()));
+        let engine = FakeEngine::new(vec![Ok(GOOD.to_string()), Ok(GOOD.to_string())], Ok("r".to_string()));
         let local = LocalChoice {
             provider: "ollama".to_string(),
             model: "llama3.2:latest".to_string(),
             ollama_endpoint: None,
         };
-        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("openai", ""), Some(&local), "2026-11-20").await.unwrap();
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("openai", ""), Some(&local), meeting_day()).await.unwrap();
         assert_eq!(outcome, Outcome::Finished(STATUS_DONE.to_string()));
         let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
         assert_eq!(result.provider.as_deref(), Some("ollama"));
@@ -767,7 +915,7 @@ mod tests {
     async fn short_conversation_is_skipped() {
         let pool = pool_with_meeting(10).await;
         let engine = FakeEngine::new(vec![], Ok("r".to_string()));
-        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
         assert!(matches!(outcome, Outcome::Skipped(_)));
         assert_eq!(engine.complete_calls.load(Ordering::SeqCst), 0);
     }
@@ -776,13 +924,13 @@ mod tests {
     async fn invalid_answers_retry_locally_but_not_on_paid_providers() {
         let pool = pool_with_meeting(80).await;
         let local = FakeEngine::new(vec![Ok("lixo".to_string()), Ok("mais lixo".to_string())], Ok("r".to_string()));
-        let outcome = pipeline(&local, &pool, "m1", &all_on(), &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let outcome = pipeline(&local, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
         assert_eq!(local.complete_calls.load(Ordering::SeqCst), 2);
         // The summary worked, the rest failed: partial.
         assert_eq!(outcome, Outcome::Finished(STATUS_PARTIAL.to_string()));
 
         let paid = FakeEngine::new(vec![Ok("lixo".to_string())], Ok("r".to_string()));
-        let outcome = pipeline(&paid, &pool, "m1", &all_on(), &configured("openai", "sk-x"), None, "2026-11-20").await.unwrap();
+        let outcome = pipeline(&paid, &pool, "m1", &all_on(), &configured("openai", "sk-x"), None, meeting_day()).await.unwrap();
         assert_eq!(paid.complete_calls.load(Ordering::SeqCst), 1);
         assert_eq!(outcome, Outcome::Finished(STATUS_PARTIAL.to_string()));
         let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
@@ -792,8 +940,8 @@ mod tests {
     #[tokio::test]
     async fn summary_failure_does_not_stop_the_other_steps() {
         let pool = pool_with_meeting(80).await;
-        let engine = FakeEngine::new(vec![Ok(GOOD.to_string())], Err("falhou".to_string()));
-        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, "2026-11-20").await.unwrap();
+        let engine = FakeEngine::new(vec![Ok(GOOD.to_string()), Ok(GOOD.to_string())], Err("falhou".to_string()));
+        let outcome = pipeline(&engine, &pool, "m1", &all_on(), &configured("ollama", ""), None, meeting_day()).await.unwrap();
         assert_eq!(outcome, Outcome::Finished(STATUS_PARTIAL.to_string()));
         let result = store::get_result(&pool, "m1").await.unwrap().unwrap();
         assert_eq!(result.steps[STEP_SUMMARY], STATE_FAILED);
@@ -826,5 +974,64 @@ mod tests {
         assert!(is_running("dup-test"));
         drop(first);
         assert!(RunningGuard::acquire("dup-test").is_some());
+    }
+
+    /// The built-in AI does everything, as in a computer without Ollama or keys.
+    struct BuiltinEngine {
+        data: std::path::PathBuf,
+        model: String,
+    }
+
+    impl Engine for BuiltinEngine {
+        async fn complete<'a>(&'a self, _plan: &'a Plan, system: &'a str, user: &'a str) -> Result<String, String> {
+            let options = crate::summary::summary_engine::GenerateOptions {
+                temperature: crate::summary::summary_engine::models::faithful_temperature(&self.model),
+                ..Default::default()
+            };
+            let started = std::time::Instant::now();
+            let answer = crate::summary::summary_engine::generate_with_builtin(&self.data, &self.model, system, user, options, None).await;
+            println!("[{:?}] pedido de {} caracteres", started.elapsed(), user.chars().count());
+            answer.map_err(|error| error.to_string())
+        }
+
+        async fn summarize<'a>(&'a self, _plan: &'a Plan, _meeting_id: &'a str, transcript: &'a str, template_id: &'a str) -> Result<String, String> {
+            let template = crate::summary::templates::get_template(template_id)?;
+            let started = std::time::Instant::now();
+            let context = crate::summary::summary_engine::models::get_model_by_name(&self.model).unwrap().context_size as usize
+                - crate::summary::summary_engine::models::DEFAULT_MAX_TOKENS as usize;
+            let summary = crate::summary::processor::generate_meeting_summary(
+                &reqwest::Client::new(), &crate::summary::LLMProvider::BuiltInAI, &self.model, "", transcript, "", template_id, &template,
+                context, None, None, None, None, None, Some(&self.data), None, Some("pt-BR"), Some("pt"), None,
+            )
+            .await?;
+            println!("[{:?}] resumo em {} parte(s)", started.elapsed(), summary.successful_chunk_count);
+            Ok(summary.final_markdown)
+        }
+
+        fn progress(&self, _meeting_id: &str, step: &str, state: &str) {
+            println!("{step}: {state}");
+        }
+    }
+
+    /// The whole autopilot with the real built-in model, on a copy of a database with a made-up
+    /// meetings. `scripts/qualidade/piloto_app.py` writes the database and grades the result:
+    /// MEETILY_APP_DATA=<folder with the models> MEETILY_TEST_DB=<database> cargo test real_autopilot -- --ignored --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn real_autopilot_on_a_made_up_meeting() {
+        let data = std::path::PathBuf::from(std::env::var("MEETILY_APP_DATA").expect("MEETILY_APP_DATA"));
+        let database = std::env::var("MEETILY_TEST_DB").expect("MEETILY_TEST_DB");
+        let pool = SqlitePool::connect(&format!("sqlite:{database}")).await.unwrap();
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM meetings ORDER BY id").fetch_all(&pool).await.unwrap();
+        let engine = BuiltinEngine { data, model: "qwen3.5:4b".to_string() };
+        let configured = Configured { provider: "builtin-ai".to_string(), model: engine.model.clone(), ..Configured::default() };
+        for id in ids {
+            let day = store::meeting_day(&pool, &id).await.unwrap().unwrap();
+            let outcome = pipeline(&engine, &pool, &id, &all_on(), &configured, None, day).await.unwrap();
+            let result = store::get_result(&pool, &id).await.unwrap().unwrap();
+            println!("RESULTADO {}", serde_json::to_string(&result).unwrap());
+            assert_eq!(outcome, Outcome::Finished(STATUS_DONE.to_string()));
+            assert!(!result.leaves_machine);
+        }
     }
 }
