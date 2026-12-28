@@ -40,7 +40,7 @@ test('while Plus is off the settings do not show the card, which is the only cal
   const src = `${import.meta.dir}/../../src`;
   for await (const file of new Bun.Glob('**/*.{ts,tsx}').scan(src)) {
     const text = await Bun.file(`${src}/${file}`).text();
-    if (text.includes('meetily_plus_')) callers.push(file);
+    if (text.includes('meetily_plus_')) callers.push(file.replaceAll('\\', '/')); // Windows devolve `\`
     if (text.includes('<MeetilyPlusCard')) expect(text).toMatch(/MEETILY_PLUS_AVAILABLE && \(\s*<MeetilyPlusCard/);
   }
   expect(callers).toEqual(['components/MeetilyPlusCard.tsx']);
