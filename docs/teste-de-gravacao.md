@@ -36,6 +36,7 @@ Confere o caminho inteiro num Mac de verdade: microfone, áudio do computador, t
 | Silêncio | Nenhum texto inventado | Até um trecho curto |
 
 - **Passou:** todos os obrigatórios certos.
+- **Exceção na 1.9.0** (Renan, 27/12/2026): "Fernando" transcrito como "Fernanda" não reprova. É limite do modelo de transcrição.
 - **Não passou:** um obrigatório errado. Registre a frase, o que saiu e a versão, corrija e repita o teste inteiro.
 - As tarefas têm tolerância porque a IA local ainda perde algumas; as medições estão em [melhorias-2026-12.md](melhorias-2026-12.md).
 
@@ -47,4 +48,4 @@ Windows, Linux, reuniões longas, Teams, Zoom ou Meet de verdade, e a troca de m
 
 | Data | Versão (commit) | Mac | Resultado | Observações |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| 27/12/2026 | 1.9.0 (80f499e) | Apple Silicon | Não passou | Cerca de 2min40. O vídeo foi captado só pelo microfone. Faltaram as frases 1 e 2; "Fernando" saiu "Fernanda" e "junho" saiu "julho". Duas de quatro tarefas. Resumo em inglês e tarefas de donos diferentes apagadas: corrigidos depois deste teste. |

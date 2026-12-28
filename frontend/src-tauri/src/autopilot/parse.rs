@@ -123,11 +123,22 @@ fn task_list(value: Option<&Value>) -> Vec<TaskItem> {
         if is_blank_marker(&task.text) {
             continue;
         }
+        // "Ligar para o cliente" for Ana and for Caio are two tasks. Same text is one task only
+        // when the owner is the same or one of them has none.
         let key = task.text.to_lowercase();
-        if out.iter().any(|existing| existing.text.to_lowercase() == key) {
-            continue;
+        let owner_key = |owner: &Option<String>| owner.as_deref().map(crate::organize::text::fold);
+        let known = out.iter_mut().find(|existing| {
+            existing.text.to_lowercase() == key
+                && (existing.owner.is_none() || task.owner.is_none() || owner_key(&existing.owner) == owner_key(&task.owner))
+        });
+        match known {
+            Some(known) => {
+                known.owner = known.owner.take().or(task.owner);
+                known.due = known.due.take().or(task.due);
+                continue;
+            }
+            None => out.push(task),
         }
-        out.push(task);
         if out.len() >= MAX_ITEMS {
             break;
         }
@@ -261,6 +272,15 @@ mod tests {
         let out = parse_extraction(&raw, &ALL).unwrap();
         assert_eq!(out.tasks[0].text.chars().count(), MAX_ITEM_CHARS);
         assert_eq!(out.title.unwrap().chars().count(), MAX_TITLE_CHARS);
+    }
+
+    #[test]
+    fn the_same_task_for_two_people_stays_two_tasks() {
+        let raw = r#"{"tarefas":[{"texto":"Ligar para o cliente","responsavel":"Ana"},{"texto":"Ligar para o cliente","responsavel":"Caio"},{"texto":"ligar para o cliente","responsavel":"ana","prazo":"sexta"},{"texto":"Ligar para o cliente"}]}"#;
+        let out = parse_extraction(raw, &Wanted { tasks: true, ..Wanted::default() }).unwrap();
+        let owners: Vec<_> = out.tasks.iter().map(|task| task.owner.as_deref()).collect();
+        assert_eq!(owners, vec![Some("Ana"), Some("Caio")]);
+        assert_eq!(out.tasks[0].due.as_deref(), Some("sexta"));
     }
 
     #[test]

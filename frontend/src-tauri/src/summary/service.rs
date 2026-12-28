@@ -3,7 +3,9 @@ use crate::database::repositories::{
 };
 use crate::summary::llm_client::LLMProvider;
 use crate::summary::language_detection::detect_summary_language;
-use crate::summary::metadata::read_detected_summary_language_from_metadata;
+use crate::summary::metadata::{
+    read_detected_summary_language_from_metadata, read_summary_language_from_metadata,
+};
 use crate::summary::processor::{
     clean_llm_markdown_detailed, extract_meeting_name_from_markdown, generate_meeting_summary,
     language_name_from_code, require_visible_markdown,
@@ -320,6 +322,27 @@ impl SummaryService {
                 );
                 None
             }
+        }
+    }
+
+    /// Language for a summary that nobody asked for by hand: the one saved for the meeting,
+    /// else the one of the transcript. The meeting page resolves it the same way; without it
+    /// the summary comes out in English.
+    pub(crate) async fn automatic_summary_language(
+        pool: &SqlitePool,
+        meeting_id: &str,
+        text: &str,
+    ) -> Option<String> {
+        if let Ok(Some(meeting)) = MeetingsRepository::get_meeting_metadata(pool, meeting_id).await {
+            if let Some(folder) = meeting.folder_path.filter(|p| !p.trim().is_empty()) {
+                if let Ok(Some(saved)) = read_summary_language_from_metadata(Path::new(&folder)) {
+                    return Some(saved);
+                }
+            }
+        }
+        match Self::read_detected_summary_language(pool, meeting_id).await {
+            Some(detected) => Some(detected),
+            None => Self::detect_summary_language_from_text(text),
         }
     }
 

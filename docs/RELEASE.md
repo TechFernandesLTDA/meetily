@@ -44,7 +44,7 @@ Os nomes não têm versão, para que os links `releases/latest/download/<arquivo
 
 ## Canal de atualização
 
-- Endereço consultado pelo app: `https://github.com/renanlocatizfernandes/meetily/releases/latest/download/latest.json` (em `plugins.updater.endpoints` do `tauri.conf.json`).
+- Endereço consultado pelo app: `https://github.com/TechFernandesLTDA/meetily/releases/latest/download/latest.json` (em `plugins.updater.endpoints` do `tauri.conf.json`).
 - O app confere ao abrir e em Configurações → Sobre → Verificar atualizações. Se houver versão maior que a instalada, mostra as notas, baixa, confere a assinatura e reinicia.
 - Só entra no manifesto a plataforma que tem pacote e assinatura; as outras continuam na versão anterior até o próximo release.
 - Um release marcado como rascunho ou pré-lançamento não é "latest": serve para testar sem atualizar ninguém.

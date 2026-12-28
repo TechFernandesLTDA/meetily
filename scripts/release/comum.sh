@@ -4,7 +4,7 @@
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FRONT="$RAIZ/frontend"
 CONF="$FRONT/src-tauri/tauri.conf.json"
-REPO_GITHUB="renanlocatizfernandes/meetily"
+REPO_GITHUB="TechFernandesLTDA/meetily"
 PREFIXO="Meetily-Live-Plus"
 CHAVE_ATUALIZADOR="${MEETILY_CHAVE_ATUALIZADOR:-$HOME/.config/meetily-live/atualizador.key}"
 

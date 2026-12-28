@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
-REPO = "renanlocatizfernandes/meetily"
+REPO = "TechFernandesLTDA/meetily"
 PREFIXO = "Meetily-Live-Plus"
 
 # plataforma do atualizador do Tauri -> arquivo que o atualizador baixa
