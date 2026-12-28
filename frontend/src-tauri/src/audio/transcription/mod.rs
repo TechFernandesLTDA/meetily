@@ -5,6 +5,7 @@
 pub mod provider;
 pub mod whisper_provider;
 pub mod parakeet_provider;
+pub(crate) mod language_memory;
 pub mod engine;
 pub(crate) mod second_pass;
 pub(crate) mod vocabulary;

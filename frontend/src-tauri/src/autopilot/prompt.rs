@@ -51,21 +51,65 @@ pub fn signed_by_the_user(body: &str, me: &str) -> String {
 
 /// What was already found, for the title and the e-mail. The owner of the app is "Você" in the
 /// task list; whoever receives the e-mail has to read a name, or "eu".
-pub fn agreed_block(tasks: &[TaskItem], decisions: &[String], me: &str) -> String {
-    let me = if me.trim().is_empty() { "eu" } else { me.trim() };
+pub fn agreed_block(tasks: &[TaskItem], decisions: &[String], proposals: &[String], me: &str) -> String {
     let mut lines: Vec<String> = decisions.iter().map(|decision| format!("- Decisão: {decision}")).collect();
-    lines.extend(tasks.iter().map(|task| {
-        let owner = match task.owner.as_deref() {
-            Some("Você" | "você" | "mic") => me,
-            Some(owner) => owner,
-            None => "sem responsável",
-        };
-        match task.due.as_deref() {
-            Some(due) => format!("- Tarefa: {} ({owner}, {due})", task.text),
-            None => format!("- Tarefa: {} ({owner})", task.text),
-        }
-    }));
+    lines.extend(tasks.iter().map(|task| format!("- Tarefa: {}", task_line(task, me))));
+    lines.extend(proposed(proposals).map(|proposal| format!("- Só proposto, ainda não decidido nem feito: {proposal}")));
     lines.join("\n")
+}
+
+fn task_line(task: &TaskItem, me: &str) -> String {
+    let me = if me.trim().is_empty() { "eu" } else { me.trim() };
+    let owner = match task.owner.as_deref() {
+        Some("Você" | "você" | "mic") => me,
+        Some(owner) => owner,
+        None => "sem responsável",
+    };
+    match task.due.as_deref() {
+        Some(due) => format!("{} ({owner}, {due})", task.text),
+        None => format!("{} ({owner})", task.text),
+    }
+}
+
+/// The due date may already carry the calendar date in brackets, so it goes after the owner.
+fn email_task_line(task: &TaskItem, me: &str) -> String {
+    let owned = task_line(&TaskItem { due: None, ..task.clone() }, me);
+    match task.due.as_deref() {
+        Some(due) => format!("{owned}, prazo: {due}"),
+        None => owned,
+    }
+}
+
+/// Open items the model marked as ideas nobody took on.
+fn proposed(pending: &[String]) -> impl Iterator<Item = &str> {
+    pending.iter().filter_map(|item| Some(item.trim().strip_prefix("Proposta:")?.trim()))
+}
+
+/// The follow-up e-mail written from the items already found, for the local models: writing it
+/// freely, they reported as decided what was only proposed and gave tasks to other people.
+/// None when nothing was found, and then the model writes it.
+pub fn agreed_email(tasks: &[TaskItem], decisions: &[String], pending: &[String], me: &str) -> Option<String> {
+    let sections = [
+        // The local model files ideas under decisions too, so the heading does not claim it.
+        ("Pontos da reunião", decisions.to_vec()),
+        ("Tarefas", tasks.iter().map(|task| email_task_line(task, me)).collect()),
+        ("Propostas, ainda não decididas", proposed(pending).map(str::to_string).collect()),
+    ];
+    if sections.iter().all(|(_, lines)| lines.is_empty()) {
+        return None;
+    }
+    let mut body = "Olá, pessoal.\n\nObrigado pela reunião. Segue o que foi tratado.".to_string();
+    for (title, lines) in sections.iter().filter(|(_, lines)| !lines.is_empty()) {
+        body.push_str(&format!("\n\n{title}:"));
+        for line in lines {
+            body.push_str(&format!("\n- {line}"));
+        }
+    }
+    body.push_str("\n\nAbraço");
+    if !me.trim().is_empty() {
+        body.push_str(&format!(",\n{}", me.trim()));
+    }
+    Some(body)
 }
 
 pub fn build_user_prompt(
@@ -86,6 +130,8 @@ pub fn build_user_prompt(
         rules.push("Tarefa é algo que alguém se comprometeu a fazer; decisão é algo já definido; pendência é o que ficou sem resposta. Não repita o mesmo item em dois grupos. Use listas vazias se não houver nada.");
         // The app does the date arithmetic: a local model got almost half of them wrong.
         rules.push("Só preencha responsavel e prazo quando foram ditos; senão use null. Copie o prazo como foi dito, sem converter em data. Se o prazo mudou na conversa, vale o último combinado.");
+        rules.push("Quando alguém diz que vai fazer (\"eu vejo\", \"deixa comigo\"), o responsavel é o nome antes dos dois pontos naquela mesma fala. \"Essa semana\" e \"mês que vem\" também são prazos.");
+        rules.push("Sugestão ou ideia que ninguém assumiu não é tarefa nem decisão: coloque em pendencias, começando com \"Proposta:\".");
     }
     if wanted.title_tags {
         fields.push("\"titulo\": \"título objetivo da reunião, até 8 palavras, sem data\"");
@@ -94,6 +140,7 @@ pub fn build_user_prompt(
     if wanted.email {
         fields.push("\"email\": {\"assunto\": \"assunto curto\", \"corpo\": \"e-mail de follow-up para os participantes, cordial e direto: agradecimento, decisões, tarefas com responsável e prazo, próximos passos\"}");
         rules.push("O e-mail é só um rascunho para o usuário revisar: não escreva destinatários, nem assine com nome inventado.");
+        rules.push("No e-mail, não diga que algo foi feito, aprovado ou implementado se foi só sugerido ou se ainda vai ser feito. Escreva que foi proposto.");
         rules.push("Quem envia o e-mail aparece como \"Você\" na transcrição e no resumo. No e-mail, escreva \"eu\" no lugar.");
         if agreed.is_some() {
             rules.push("Em <combinados> estão as decisões e tarefas já conferidas. No e-mail, copie delas a tarefa, o responsável e o prazo, sem trocar nenhum nome.");
@@ -170,8 +217,23 @@ mod tests {
     #[test]
     fn the_owner_is_not_called_voce_in_the_email() {
         let task = |owner: &str| TaskItem { text: "Enviar a proposta".to_string(), owner: Some(owner.to_string()), due: None };
-        assert_eq!(agreed_block(&[task("Você")], &[], ""), "- Tarefa: Enviar a proposta (eu)");
-        assert_eq!(agreed_block(&[task("Você"), task("Ana")], &[], "Renata"), "- Tarefa: Enviar a proposta (Renata)\n- Tarefa: Enviar a proposta (Ana)");
+        assert_eq!(agreed_block(&[task("Você")], &[], &[], ""), "- Tarefa: Enviar a proposta (eu)");
+        assert_eq!(agreed_block(&[task("Você"), task("Ana")], &[], &[], "Renata"), "- Tarefa: Enviar a proposta (Renata)\n- Tarefa: Enviar a proposta (Ana)");
+    }
+
+    #[test]
+    fn a_proposal_reaches_the_email_marked_as_one() {
+        let pending = ["Proposta: trocar o provedor".to_string(), "Quem paga?".to_string()];
+        assert_eq!(agreed_block(&[], &[], &pending, ""), "- Só proposto, ainda não decidido nem feito: trocar o provedor");
+    }
+
+    #[test]
+    fn the_local_email_keeps_owners_and_marks_proposals() {
+        let task = TaskItem { text: "Enviar o relatório".to_string(), owner: Some("Você".to_string()), due: Some("amanhã".to_string()) };
+        let pending = ["Proposta: trocar o provedor".to_string(), "Quem paga?".to_string()];
+        let body = agreed_email(&[task], &[], &pending, "Renata").unwrap();
+        assert_eq!(body, "Olá, pessoal.\n\nObrigado pela reunião. Segue o que foi tratado.\n\nTarefas:\n- Enviar o relatório (Renata), prazo: amanhã\n\nPropostas, ainda não decididas:\n- trocar o provedor\n\nAbraço,\nRenata");
+        assert_eq!(agreed_email(&[], &[], &["Quem paga?".to_string()], ""), None);
     }
 
     #[test]
