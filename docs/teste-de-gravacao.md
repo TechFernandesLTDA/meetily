@@ -36,6 +36,7 @@ Confere o caminho inteiro num Mac de verdade: microfone, áudio do computador, t
 | Silêncio | Nenhum texto inventado | Até um trecho curto |
 
 - **Passou:** todos os obrigatórios certos.
+- **Exceção na 1.9.0** (Renan, 27/12/2026): "Fernando" transcrito como "Fernanda" não reprova. É limite do modelo de transcrição.
 - **Não passou:** um obrigatório errado. Registre a frase, o que saiu e a versão, corrija e repita o teste inteiro.
 - As tarefas têm tolerância porque a IA local ainda perde algumas; as medições estão em [melhorias-2026-12.md](melhorias-2026-12.md).
 
