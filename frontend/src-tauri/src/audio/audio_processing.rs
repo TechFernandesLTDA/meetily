@@ -488,13 +488,39 @@ pub fn resample(input: &[f32], from_sample_rate: u32, to_sample_rate: u32) -> Re
     Ok(waves_out.into_iter().next().unwrap())
 }
 
+fn linear_resample(input: &[f32], from_sample_rate: u32, to_sample_rate: u32) -> Vec<f32> {
+    if input.is_empty() || from_sample_rate == to_sample_rate || from_sample_rate == 0 {
+        return input.to_vec();
+    }
+    let ratio = to_sample_rate as f64 / from_sample_rate as f64;
+    let out_len = ((input.len() as f64 * ratio).round() as usize).max(1);
+    let mut output = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let pos = i as f64 / ratio;
+        let idx = pos.floor() as usize;
+        let frac = (pos - idx as f64) as f32;
+        if idx + 1 < input.len() {
+            output.push(input[idx] + (input[idx + 1] - input[idx]) * frac);
+        } else {
+            output.push(input[input.len() - 1]);
+        }
+    }
+    output
+}
+
 // Alias for compatibility with existing code
 pub fn resample_audio(input: &[f32], from_sample_rate: u32, to_sample_rate: u32) -> Vec<f32> {
     match resample(input, from_sample_rate, to_sample_rate) {
         Ok(result) => result,
         Err(e) => {
-            debug!("Resampling failed: {}, returning original audio", e);
-            input.to_vec()
+            warn!(
+                "Sinc resampling failed ({}Hz -> {}Hz, {} samples): {}; using linear fallback",
+                from_sample_rate,
+                to_sample_rate,
+                input.len(),
+                e
+            );
+            linear_resample(input, from_sample_rate, to_sample_rate)
         }
     }
 }
@@ -514,5 +540,18 @@ mod in_place_filter_tests {
             in_place.process_in_place(chunk);
         }
         assert_eq!(expected, actual);
+    }
+
+    #[test]
+    fn linear_resample_preserves_duration_across_common_mic_rates() {
+        for rate in [16_000u32, 22_050, 24_000, 44_100] {
+            let input: Vec<f32> = (0..(rate / 100) as usize)
+                .map(|i| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin())
+                .collect();
+            let out = super::linear_resample(&input, rate, 48_000);
+            let expected = (input.len() as f64 * 48_000.0 / rate as f64).round() as usize;
+            assert_eq!(out.len(), expected, "rate {rate}");
+            assert!(out.iter().all(|s| s.is_finite()));
+        }
     }
 }

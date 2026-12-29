@@ -27,7 +27,10 @@ use std::sync::atomic::AtomicBool;
 /// Stream backend implementation
 pub enum StreamBackend {
     /// CPAL-based stream (ScreenCaptureKit or default)
-    Cpal(Stream),
+    Cpal {
+        stream: Stream,
+        capture: AudioCapture,
+    },
     /// Core Audio direct implementation (macOS only)
     #[cfg(target_os = "macos")]
     CoreAudio {
@@ -214,7 +217,7 @@ impl AudioStream {
 
         Ok(Self {
             device,
-            backend: StreamBackend::Cpal(stream),
+            backend: StreamBackend::Cpal { stream, capture },
             #[cfg(target_os = "linux")]
             delivery: None,
         })
@@ -651,13 +654,14 @@ impl AudioStream {
         match self.backend {
             #[cfg(feature = "teste-gravacao")]
             StreamBackend::File(task) => task.abort(),
-            StreamBackend::Cpal(stream) => {
+            StreamBackend::Cpal { stream, capture } => {
                 // CRITICAL: Pause the stream first to stop callbacks immediately
                 // This ensures closures stop executing before we drop the stream,
                 // allowing Arc references captured in callbacks to be released
                 if let Err(e) = stream.pause() {
                     warn!("Failed to pause stream before drop: {}", e);
                 }
+                capture.flush_resampler();
                 info!("Stream paused, now dropping to release callbacks");
                 drop(stream);
             }
@@ -875,7 +879,7 @@ impl AudioStreamManager {
         let stream = if microphone { &self.microphone_stream } else { &self.system_stream };
         stream.as_ref().map(|stream| match &stream.backend {
             StreamBackend::Pulse { .. } => LinuxStreamKind::Pulse,
-            StreamBackend::Cpal(_) => LinuxStreamKind::Cpal,
+            StreamBackend::Cpal { .. } => LinuxStreamKind::Cpal,
             #[cfg(feature = "teste-gravacao")]
             StreamBackend::File(_) => LinuxStreamKind::Cpal,
         })
