@@ -44,6 +44,17 @@ Confere o caminho inteiro num Mac de verdade: microfone, áudio do computador, t
 
 Windows, Linux, reuniões longas, Teams, Zoom ou Meet de verdade, e a troca de microfone no meio.
 
+## Teste automático, sem pessoa
+
+Confere o caminho do botão até a reunião salva: gravação, transcrição e quem fala. O app lê dois arquivos com vozes do computador no lugar do microfone e do som do sistema. Só existe em builds com `--features teste-gravacao`, que nunca vão para publicação.
+
+1. Compile uma cópia de teste, com identificador e pasta de dados próprios:
+   `pnpm exec tauri build --debug --no-bundle --features teste-gravacao`
+2. Na primeira vez, abra essa cópia, conclua a configuração inicial e baixe o modelo de transcrição.
+3. Rode `python3 scripts/teste-gravacao/teste.py <pasta> <executável da cópia>`. Sai `PASSOU` ou o que faltou.
+
+Não cobre os aparelhos de verdade (microfone, som do computador, permissões), o resumo, as tarefas nem o e-mail. Para isso continua valendo o teste acima.
+
 ## Resultado
 
 | Data | Versão (commit) | Mac | Resultado | Observações |

@@ -506,10 +506,19 @@ pub async fn start_recording_with_meeting_name<R: Runtime>(
     let system_device = resolve_system_for_start(&app, preferred_system_name.as_deref());
 
     #[cfg(target_os = "macos")]
-    prepare_audio_for_recording(system_device.as_deref()).await?;
+    if !super::test_source::active() {
+        prepare_audio_for_recording(system_device.as_deref()).await?;
+    }
 
     #[cfg(target_os = "macos")]
     let microphone_device = resolve_mic_or_default(&app, preferred_mic_name.as_deref());
+
+    #[cfg(feature = "teste-gravacao")]
+    let (microphone_device, system_device) = if super::test_source::active() {
+        super::test_source::devices()
+    } else {
+        (microphone_device, system_device)
+    };
 
     // Async-first approach - no more blocking operations!
     info!("🚀 Starting async recording initialization");
