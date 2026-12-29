@@ -22,7 +22,7 @@ use super::model::{
 };
 use super::parse::parse_extraction;
 use super::plan::{plan_target, Configured, LocalChoice, Plan};
-use super::prompt::{agreed_block, build_user_prompt, signed_by_the_user, RETRY_SUFFIX, SYSTEM_PROMPT};
+use super::prompt::{agreed_block, agreed_email, build_user_prompt, signed_by_the_user, RETRY_SUFFIX, SYSTEM_PROMPT};
 use super::store;
 
 pub const EVENT_PROGRESS: &str = "autopilot-progress";
@@ -81,6 +81,9 @@ pub(super) trait Engine {
         template_id: &'a str,
     ) -> impl Future<Output = Result<String, String>> + Send + 'a;
     fn progress(&self, meeting_id: &str, step: &str, state: &str);
+
+    /// Tasks were read without a new summary, so nothing else will put them in the list.
+    fn tasks_found(&self, meeting_id: &str);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,8 +229,11 @@ async fn extract<E: Engine>(
         let settled = tasks.iter().map(|task| &task.text).chain(decisions.iter());
         !settled.into_iter().any(|known| crate::transcript_parts::same_item(known, item))
     });
+    // A local model does not write the e-mail when there are items to build it from.
+    let written_from_items = !plan.paid && agreed_email(&all.tasks, &all.decisions, &all.pending, me).is_some();
+    let rest = Wanted { email: rest.email && !written_from_items, ..rest };
     if rest.any() {
-        let agreed = agreed_block(&all.tasks, &all.decisions, me);
+        let agreed = agreed_block(&all.tasks, &all.decisions, &all.pending, me);
         let prompt = build_user_prompt(transcript, summary, Some(&agreed), &rest, meeting_day);
         // The tasks are already safe; without this answer only the title and the e-mail are missing.
         if let Ok(found) = ask_extraction(engine, plan, &prompt, &rest).await {
@@ -313,7 +319,20 @@ pub(super) async fn pipeline<E: Engine>(
                     *due = crate::workspace::tasks::due_with_date(due, meeting_day);
                 }
                 extraction.email_body = extraction.email_body.map(|body| signed_by_the_user(&body, &me));
+                if wanted.email && wanted.tasks && !plan.paid {
+                    if let Some(body) = agreed_email(&extraction.tasks, &extraction.decisions, &extraction.pending, &me) {
+                        extraction.email_subject = Some(match extraction.title.as_deref() {
+                            Some(title) => format!("Combinados: {title}"),
+                            None => "Combinados da reunião".to_string(),
+                        });
+                        extraction.email_body = Some(body);
+                    }
+                }
                 store::save_extraction(pool, meeting_id, &extraction).await.map_err(db)?;
+                // A summary generated in this run already fills the list when it completes.
+                if wanted.tasks && !extraction.tasks.is_empty() && steps[STEP_SUMMARY] != STATE_DONE {
+                    engine.tasks_found(meeting_id);
+                }
                 if wanted.tasks {
                     steps.insert(STEP_TASKS.to_string(), STATE_DONE.to_string());
                 }
@@ -470,6 +489,10 @@ impl<R: Runtime> Engine for TauriEngine<R> {
             .await?;
             self.wait_summary(meeting_id).await
         }
+    }
+
+    fn tasks_found(&self, meeting_id: &str) {
+        crate::workspace::on_tasks_extracted(&self.app, meeting_id);
     }
 
     fn progress(&self, meeting_id: &str, step: &str, state: &str) {
@@ -690,6 +713,7 @@ mod tests {
         summarize_calls: AtomicUsize,
         events: Mutex<Vec<(String, String)>>,
         prompts: Mutex<Vec<String>>,
+        tasks_found: AtomicUsize,
     }
 
     impl FakeEngine {
@@ -701,6 +725,7 @@ mod tests {
                 summarize_calls: AtomicUsize::new(0),
                 events: Mutex::new(Vec::new()),
                 prompts: Mutex::new(Vec::new()),
+                tasks_found: AtomicUsize::new(0),
             }
         }
     }
@@ -730,6 +755,10 @@ mod tests {
 
         fn progress(&self, _meeting_id: &str, step: &str, state: &str) {
             self.events.lock().unwrap().push((step.to_string(), state.to_string()));
+        }
+
+        fn tasks_found(&self, _meeting_id: &str) {
+            self.tasks_found.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -790,7 +819,11 @@ mod tests {
         assert_eq!(result.tasks[0].due.as_deref(), Some("terça-feira (24/11)"));
         assert_eq!(result.decisions, vec!["Adotar plano B"]);
         assert_eq!(result.pending, vec!["Definir orcamento"]);
-        assert_eq!(result.email_body.as_deref(), Some("Ola, segue o resumo."));
+        // With a local model the e-mail is written from the items, not by the model.
+        assert_eq!(
+            result.email_body.as_deref(),
+            Some("Olá, pessoal.\n\nObrigado pela reunião. Segue o que foi tratado.\n\nPontos da reunião:\n- Adotar plano B\n\nTarefas:\n- Enviar proposta (Ana), prazo: terça-feira (24/11)\n\nAbraço")
+        );
         assert!(result.title_applied && result.tags_applied);
         assert!(!result.leaves_machine);
         let title: String = sqlx::query_scalar("SELECT title FROM meetings WHERE id = 'm1'").fetch_one(&pool).await.unwrap();
@@ -800,6 +833,18 @@ mod tests {
         let events = engine.events.lock().unwrap();
         assert_eq!(events.first(), Some(&(STEP_RUN.to_string(), STATE_RUNNING.to_string())));
         assert!(events.iter().any(|(step, state)| step == STEP_SUMMARY && state == STATE_DONE));
+        // The new summary fills the task list by itself.
+        assert_eq!(engine.tasks_found.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn without_a_summary_the_tasks_still_reach_the_list() {
+        let pool = pool_with_meeting(80).await;
+        let engine = FakeEngine::new(vec![Ok(GOOD.to_string()), Ok(GOOD.to_string())], Ok("r".to_string()));
+        let settings = AutopilotSettings { step_summary: false, ..all_on() };
+        pipeline(&engine, &pool, "m1", &settings, &configured("ollama", ""), None, meeting_day()).await.unwrap();
+        assert_eq!(engine.summarize_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(engine.tasks_found.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -983,6 +1028,8 @@ mod tests {
     }
 
     impl Engine for BuiltinEngine {
+        fn tasks_found(&self, _meeting_id: &str) {}
+
         async fn complete<'a>(&'a self, _plan: &'a Plan, system: &'a str, user: &'a str) -> Result<String, String> {
             let options = crate::summary::summary_engine::GenerateOptions {
                 temperature: crate::summary::summary_engine::models::faithful_temperature(&self.model),

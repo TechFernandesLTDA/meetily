@@ -109,7 +109,8 @@ fn optional(text: Option<&str>, max: usize) -> Option<String> {
     let blank = matches!(
         folded.as_str(),
         "" | "null" | "nenhum" | "nenhuma" | "n/a" | "na" | "-" | "a definir" | "indefinido" | "sem prazo"
-            | "nao informado" | "desconhecido" | "ninguem"
+            | "nao informado" | "desconhecido" | "ninguem" | "ninguem disse" | "nao foi dito" | "nao dito"
+            | "nao definido" | "nao mencionado" | "nao especificado" | "sem responsavel"
     );
     (!blank).then_some(text)
 }
@@ -635,7 +636,11 @@ async fn autopilot_tasks(pool: &SqlitePool, meeting_id: &str, mine: &[String], b
     let Some(Value::Array(items)) = raw.and_then(|raw| serde_json::from_str::<Value>(&raw).ok()) else {
         return Vec::new();
     };
-    parse_tasks(&serde_json::json!({ "tarefas": items }).to_string(), mine, base).unwrap_or_default()
+    // O piloto lê a reunião longa em partes e pode trazer mais que o teto de uma resposta.
+    items
+        .chunks(MAX_TASKS)
+        .flat_map(|chunk| parse_tasks(&serde_json::json!({ "tarefas": chunk }).to_string(), mine, base).unwrap_or_default())
+        .collect()
 }
 
 pub async fn apply_patch(pool: &SqlitePool, id: &str, patch: &TaskPatch) -> Result<Option<Task>, String> {
@@ -1074,6 +1079,22 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].direction, DIRECTION_THEIRS);
         assert_eq!(tasks[0].due_date.as_deref(), Some("2026-11-28"));
+    }
+
+    #[tokio::test]
+    async fn a_long_meeting_keeps_every_task_the_autopilot_found() {
+        let pool = pool_with_meeting().await;
+        let found: Vec<serde_json::Value> = (1..=40)
+            .map(|i| serde_json::json!({"text": format!("Enviar o documento {i}"), "owner": "ninguém disse"}))
+            .collect();
+        sqlx::query("INSERT INTO autopilot_results (meeting_id, status, tasks, created_at, updated_at) VALUES ('m1', 'done', ?, 'x', 'x')")
+            .bind(serde_json::Value::Array(found).to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let tasks = autopilot_tasks(&pool, "m1", &mine(), day(2026, 11, 27)).await;
+        assert_eq!(tasks.len(), 40);
+        assert!(tasks.iter().all(|task| task.owner.is_none()));
     }
 
     /// The real built-in model reads a made-up meeting. Needs the model already downloaded:

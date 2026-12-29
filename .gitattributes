@@ -1,0 +1,5 @@
+# Os testes leem o código como texto e procuram quebras de linha simples:
+# o checkout precisa ficar com LF também no Windows.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
