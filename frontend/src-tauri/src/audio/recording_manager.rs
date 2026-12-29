@@ -292,8 +292,8 @@ impl RecordingManager {
             return Err(e.into());
         }
 
-        // Start device monitoring to detect disconnects
-        if let Some(ref mut monitor) = self.device_monitor {
+        // Start device monitoring to detect disconnects (os aparelhos do teste não existem)
+        if let Some(monitor) = self.device_monitor.as_mut().filter(|_| !super::test_source::active()) {
             #[cfg(target_os = "linux")]
             let monitored = (self.state.get_microphone_device(), self.state.get_system_device());
             #[cfg(not(target_os = "linux"))]
