@@ -119,6 +119,23 @@ cp "$DMG" "$BASE.dmg"
 cp "$TGZ" "$BASE.app.tar.gz"
 cp "$TGZ.sig" "$BASE.app.tar.gz.sig"
 
+# O Tauri notariza o app, não o .dmg. Sem isto o instalador baixado é reprovado pelo
+# Gatekeeper (spctl: "Unnotarized Developer ID"). Vem antes da soma sha256, porque
+# grampear o tíquete muda o arquivo.
+if [ -n "${APPLE_API_KEY:-}" ]; then
+  passo "Notarizando o instalador (.dmg)"
+  codesign --verify "$BASE.dmg" 2>/dev/null || codesign --sign "$DEVID" --timestamp "$BASE.dmg" \
+    || falha "não foi possível assinar o .dmg."
+  xcrun notarytool submit "$BASE.dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+    --issuer "$APPLE_API_ISSUER" --wait | tee "$BASE.notarizacao.txt"
+  grep -q "status: Accepted" "$BASE.notarizacao.txt" || falha "a Apple não aceitou o .dmg."
+  rm -f "$BASE.notarizacao.txt"
+  xcrun stapler staple "$BASE.dmg" || falha "não foi possível grampear o tíquete no .dmg."
+  xcrun stapler validate "$BASE.dmg" || falha "o .dmg não saiu com o tíquete."
+  spctl --assess --type open --context context:primary-signature "$BASE.dmg" \
+    || falha "o Gatekeeper recusou o .dmg notarizado."
+fi
+
 passo "Pronto"
 for f in "$BASE.dmg" "$BASE.app.tar.gz"; do
   printf '%s  %s  %s\n' "$(sha256_de "$f")" "$(du -h "$f" | cut -f1)" "$(basename "$f")"
