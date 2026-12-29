@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::api::{TranscriptSearchResult, TranscriptSegment};
 use chrono::{DateTime, Utc};
@@ -13,6 +13,36 @@ fn recording_start(folder: &str) -> Option<DateTime<Utc>> {
     let metadata: serde_json::Value = serde_json::from_str(&text).ok()?;
     let start = DateTime::parse_from_rfc3339(metadata.get("created_at")?.as_str()?).ok()?;
     Some(start.with_timezone(&Utc))
+}
+
+/// A remote voice heard for less than this in the whole meeting, and for under a
+/// tenth of everything from the computer's sound, is not counted as a person.
+const STRAY_VOICE_SECONDS: f64 = 20.0;
+
+/// The `system:N` voices too brief to be a person. Short turns that miss the match
+/// threshold start a new group each: a call of at most 7 people showed 13. They are
+/// saved as "Participante" and keep their key, so they can still be named. Nothing
+/// is moved to another person: that would put words in someone's mouth.
+fn stray_voices(segments: &[TranscriptSegment]) -> HashSet<String> {
+    let mut voices: HashMap<&str, (f64, bool)> = HashMap::new();
+    for segment in segments {
+        let Some(key) = segment.speaker_key.as_deref().filter(|key| key.starts_with("system:")) else {
+            continue;
+        };
+        let timed = segment.audio_end_time.zip(segment.audio_start_time).map(|(end, start)| end - start);
+        let voice = voices.entry(key).or_default();
+        voice.0 += segment.duration.or(timed).unwrap_or(0.0).max(0.0);
+        voice.1 |= !segment.speaker.as_deref().map_or(true, is_default_speaker_label);
+    }
+    let total: f64 = voices.values().map(|(seconds, _)| seconds).sum();
+    if !voices.values().any(|(seconds, _)| *seconds >= STRAY_VOICE_SECONDS) {
+        return HashSet::new();
+    }
+    voices
+        .into_iter()
+        .filter(|(_, (seconds, named))| !named && *seconds < STRAY_VOICE_SECONDS && *seconds < total * 0.1)
+        .map(|(key, _)| key.to_string())
+        .collect()
 }
 
 pub struct TranscriptsRepository;
@@ -65,7 +95,12 @@ impl TranscriptsRepository {
         info!("Successfully created meeting with id: {}", meeting_id);
 
         // 2. Save each transcript segment with audio timing fields
+        let strays = stray_voices(transcripts);
         for segment in transcripts {
+            let speaker = match segment.speaker_key.as_deref() {
+                Some(key) if strays.contains(key) => Some("Participante"),
+                _ => segment.speaker.as_deref(),
+            };
             let transcript_id = format!("transcript-{}", Uuid::new_v4());
             let result = sqlx::query(
                 "INSERT INTO transcripts (id, meeting_id, transcript, timestamp, audio_start_time, audio_end_time, duration, speaker, speaker_key)
@@ -78,7 +113,7 @@ impl TranscriptsRepository {
             .bind(segment.audio_start_time)
             .bind(segment.audio_end_time)
             .bind(segment.duration)
-            .bind(segment.speaker.as_deref())
+            .bind(speaker)
             .bind(segment.speaker_key.as_deref())
             .execute(&mut *transaction)
             .await;
@@ -88,7 +123,7 @@ impl TranscriptsRepository {
                 transaction.rollback().await?;
                 return Err(e);
             }
-            if let (Some(key), Some(name)) = (segment.speaker_key.as_deref(), segment.speaker.as_deref()) {
+            if let (Some(key), Some(name)) = (segment.speaker_key.as_deref(), speaker) {
                 let key = key.trim();
                 let name = name.trim();
                 if !key.is_empty() && !name.is_empty() {
@@ -288,10 +323,10 @@ pub fn is_mic_key(key: &str) -> bool {
     key.eq_ignore_ascii_case("mic") || key.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("mic:"))
 }
 
-/// A label nobody chose: empty, the channel name, "Você" or "Pessoa N".
+/// A label nobody chose: empty, the channel name, "Você", "Pessoa N" or "Participante".
 pub fn is_default_speaker_label(label: &str) -> bool {
     let label = label.trim();
-    if label.is_empty() || label.eq_ignore_ascii_case("mic") || label == "Você" || label == "Pessoa" {
+    if label.is_empty() || label.eq_ignore_ascii_case("mic") || label == "Você" || label == "Pessoa" || label == "Participante" {
         return true;
     }
     label
@@ -310,6 +345,33 @@ mod tests {
         std::fs::write(folder.join("metadata.json"), r#"{"created_at":"2026-12-29T09:39:00-03:00"}"#).unwrap();
         assert_eq!(super::recording_start(path).unwrap().to_rfc3339(), "2026-12-29T12:39:00+00:00");
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn brief_remote_voices_are_not_counted_as_people() {
+        let turn = |key: &str, label: &str, seconds: f64| crate::api::TranscriptSegment {
+            id: String::new(),
+            text: "fala".to_string(),
+            timestamp: String::new(),
+            audio_start_time: Some(0.0),
+            audio_end_time: Some(seconds),
+            duration: None,
+            speaker: Some(label.to_string()),
+            speaker_key: Some(key.to_string()),
+        };
+        let call = [
+            turn("system:0", "Pessoa 1", 240.0),
+            turn("system:1", "Pessoa 2", 116.0),
+            turn("system:2", "Pessoa 3", 8.0),
+            turn("system:2", "Pessoa 3", 4.0),
+            turn("system:3", "Bia", 3.0),
+            turn("mic:1", "Você", 6.0),
+        ];
+        assert_eq!(super::stray_voices(&call), std::collections::HashSet::from(["system:2".to_string()]));
+        // In a short call the second person is a large part of it, and stays.
+        assert!(super::stray_voices(&[turn("system:0", "Pessoa 1", 60.0), turn("system:1", "Pessoa 2", 15.0)]).is_empty());
+        // Nobody spoke for long: there is no telling who is stray.
+        assert!(super::stray_voices(&[turn("system:0", "Pessoa 1", 5.0), turn("system:1", "Pessoa 2", 1.0)]).is_empty());
     }
 
     use super::{is_default_speaker_label, is_mic_key, TranscriptsRepository};
@@ -336,7 +398,7 @@ mod tests {
 
     #[test]
     fn default_labels_and_mic_keys() {
-        for label in ["", "Você", "mic", "Pessoa", "Pessoa 1", "Pessoa 42"] {
+        for label in ["", "Você", "mic", "Pessoa", "Pessoa 1", "Pessoa 42", "Participante"] {
             assert!(is_default_speaker_label(label), "{label}");
         }
         for label in ["Tavares", "Pessoa Jurídica", "Pessoa 3b"] {
