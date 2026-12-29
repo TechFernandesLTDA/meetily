@@ -32,8 +32,9 @@ pub(crate) fn memory_is_low() -> bool {
 
 pub(crate) use context_store::{load_glossary_terms, load_known_clients};
 pub(crate) use service::load_hint as load_summary_hint;
-pub(crate) use target::{ollama_target, provider_is_cloud, resolve_target};
+#[cfg(test)]
 pub(crate) use target::DEFAULT_MODEL as DEFAULT_LIVE_MODEL;
+pub(crate) use target::{ollama_target, provider_is_cloud, resolve_target};
 
 pub use commands::{
     get_live_assist_smart_settings, get_live_assist_usage, live_assist_recap, live_assist_suggest_answer,

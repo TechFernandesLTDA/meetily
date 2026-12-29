@@ -1,5 +1,5 @@
-/// Terms from the other participants that are worth a lookup.
-/// Common function words and the meeting context are skipped.
+//! Terms from the other participants that are worth a lookup.
+//! Common function words and the meeting context are skipped.
 
 const SKIP: &[&str] = &[
     "você", "voce", "pessoas", "participantes", "microsoft", "teams", "zoom", "meet",

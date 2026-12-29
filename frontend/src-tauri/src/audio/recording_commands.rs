@@ -80,7 +80,7 @@ fn session_live(s: &Arc<super::RecordingState>) -> bool {
         && RECORDING_MANAGER
             .lock_or_recover()
             .as_ref()
-            .map_or(false, |m| Arc::ptr_eq(m.get_state(), s))
+            .is_some_and(|m| Arc::ptr_eq(m.get_state(), s))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

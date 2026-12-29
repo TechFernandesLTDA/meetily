@@ -41,7 +41,7 @@ export default function FeedbackPage() {
         <button
           type="button"
           onClick={() => router.back()}
-          className="flex items-center gap-2 rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="relative before:absolute before:-inset-1.5 before:content-[''] flex items-center gap-2 rounded text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           Voltar

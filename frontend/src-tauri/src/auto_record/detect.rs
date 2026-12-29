@@ -46,6 +46,7 @@ const BROWSER_BUNDLES: &[&str] = &[
     "company.thebrowser.browser",
 ];
 
+#[cfg(test)]
 pub fn detect_meeting(windows: &[ObservedWindow], inputs: &[ObservedInput]) -> Option<MeetingApp> {
     inspect(windows, inputs).app
 }

@@ -1,11 +1,3 @@
-pub fn format_timestamp(seconds: f64) -> String {
-    let total_seconds = seconds as u64;
-    let hours = total_seconds / 3600;
-    let minutes = (total_seconds % 3600) / 60;
-    let secs = total_seconds % 60;
-    format!("{:02}:{:02}:{:02}", hours, minutes, secs)
-}
-
 pub(crate) const MAX_LOG_RECORD_CHARS: usize = 4_096;
 
 struct CappedLogLine {
@@ -53,12 +45,18 @@ pub(crate) fn bounded_log_line(arguments: std::fmt::Arguments<'_>) -> String {
     line.finish()
 }
 
-pub(crate) fn log_snippet(value: &str, max_chars: usize) -> String {
-    use std::fmt::Write;
+/// The home folder carries the name of the user: the log says "~" instead.
+pub(crate) fn without_home(line: String, home: Option<&str>) -> String {
+    match home {
+        Some(home) if home.len() > 3 && line.contains(home) => line.replace(home, "~"),
+        _ => line,
+    }
+}
 
-    let mut snippet = CappedLogLine::new(max_chars);
-    let _ = snippet.write_str(value);
-    snippet.finish()
+/// Read once: the log is written from every thread.
+pub(crate) fn home_for_log() -> Option<&'static str> {
+    static HOME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| dirs::home_dir().map(|path| path.to_string_lossy().into_owned())).as_deref()
 }
 
 pub(crate) fn url_origin_for_log(raw: &str) -> String {
@@ -77,14 +75,10 @@ pub(crate) fn url_origin_for_log(raw: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{bounded_log_line, log_snippet, url_origin_for_log, MAX_LOG_RECORD_CHARS};
+    use super::{bounded_log_line, url_origin_for_log, without_home, MAX_LOG_RECORD_CHARS};
 
     #[test]
     fn logging_helpers_bound_content_and_strip_url_secrets() {
-        assert_eq!(log_snippet("short", 10), "short");
-        assert_eq!(log_snippet("résumé", 3), "rés…");
-        assert_eq!(log_snippet("a\r\nb\u{7f}", 5), "a  b ");
-        assert_eq!(log_snippet("nonempty", 0), "…");
         assert_eq!(
             url_origin_for_log("https://user:secret@example.com:8443/path?token=secret#fragment"),
             "https://example.com:8443"
@@ -113,6 +107,15 @@ mod tests {
         assert_eq!(line.chars().count(), MAX_LOG_RECORD_CHARS + 1);
         assert!(line.ends_with('…'));
     }
+
+    #[test]
+    fn the_log_does_not_carry_the_user_folder() {
+        let line = "Path: /Users/ana/Library/x and /Users/ana/y".to_string();
+        assert_eq!(without_home(line, Some("/Users/ana")), "Path: ~/Library/x and ~/y");
+        assert_eq!(without_home("a/b".to_string(), Some("/")), "a/b");
+        assert_eq!(without_home("a".to_string(), None), "a");
+    }
+
 }
 
 /// Opens macOS System Settings to a specific privacy preference pane
@@ -131,4 +134,4 @@ pub async fn open_system_settings(preference_pane: String) -> Result<(), String>
         .map_err(|e| format!("Failed to open system settings: {}", e))?;
 
     Ok(())
-} 
+}

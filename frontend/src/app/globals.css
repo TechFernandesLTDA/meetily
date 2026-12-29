@@ -751,3 +751,10 @@ mark.find-match[data-find-current="true"] {
     color: MarkText;
   }
 }
+
+/* O X dos avisos tem 20 px: a área de clique cresce sem mudar o desenho. */
+[data-sonner-toast] [data-close-button]::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}

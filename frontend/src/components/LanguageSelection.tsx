@@ -214,13 +214,13 @@ export function LanguageSelection({
           </p>
           {selectedLanguage === 'auto' && (
             <div className="p-2 bg-warning-soft border border-warning/30 rounded text-warning">
-              <p className="font-medium">⚠️ A detecção automática pode errar</p>
+              <p className="font-medium">A detecção automática pode errar</p>
               <p className="mt-1">Para mais precisão, escolha o idioma da reunião (ex.: português, inglês, espanhol)</p>
             </div>
           )}
           {selectedLanguage === 'auto-translate' && (
             <div className="p-2 bg-brand-soft border border-primary/30 rounded text-brand">
-              <p className="font-medium">🌐 Modo de tradução ativo</p>
+              <p className="font-medium">Modo de tradução ativo</p>
               <p className="mt-1">Todo o áudio será traduzido automaticamente para o inglês. Indicado para reuniões em vários idiomas quando você precisa do resultado em inglês.</p>
             </div>
           )}

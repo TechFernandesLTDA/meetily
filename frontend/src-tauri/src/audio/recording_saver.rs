@@ -86,7 +86,7 @@ impl RecordingSaver {
             // Write updated metadata to disk if folder exists
             if let Some(folder) = &self.meeting_folder {
                 let metadata_clone = metadata.clone();
-                if let Err(_) = self.write_metadata(folder, &metadata_clone) {
+                if self.write_metadata(folder, &metadata_clone).is_err() {
                     warn!("Failed to update metadata with device info");
                 }
             }
@@ -117,7 +117,7 @@ impl RecordingSaver {
 
         // NEW: Save incrementally to disk
         if let Some(folder) = &self.meeting_folder {
-            if let Err(_) = self.write_transcripts_json(folder) {
+            if self.write_transcripts_json(folder).is_err() {
                 warn!("Failed to write incremental transcript update");
             }
         }

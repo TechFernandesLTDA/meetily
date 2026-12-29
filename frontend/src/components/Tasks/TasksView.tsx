@@ -104,7 +104,7 @@ export function TasksView() {
             onClick={showOverdue}
             aria-label="Ver as tarefas atrasadas"
             title="Ver as tarefas atrasadas"
-            className="rounded-md bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-md bg-danger-soft px-1.5 py-0.5 text-xs text-danger transition-colors hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {overdue === 1 ? '1 atrasada' : `${overdue} atrasadas`}
           </button>
@@ -131,7 +131,7 @@ export function TasksView() {
                 {item.value !== 'done' && overdueTabs[item.value] > 0 && (
                   <span
                     title={overdueTabs[item.value] === 1 ? '1 atrasada' : `${overdueTabs[item.value]} atrasadas`}
-                    className="rounded-full bg-destructive/10 px-1.5 text-xs tabular-nums text-destructive"
+                    className="rounded-full bg-danger-soft px-1.5 text-xs tabular-nums text-danger"
                   >
                     <span aria-hidden="true">{overdueTabs[item.value]}</span>
                     <span className="sr-only">{overdueTabs[item.value] === 1 ? '1 atrasada' : `${overdueTabs[item.value]} atrasadas`}</span>

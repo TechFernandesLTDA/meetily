@@ -58,6 +58,7 @@ pub(crate) fn note_state(state: MemoryState) -> bool {
 
 /// macOS publishes the same pressure level that drives the Activity Monitor
 /// graph: 1 normal, 2 warning, 4 critical.
+#[cfg(any(test, target_os = "macos"))]
 fn state_from_pressure(level: i32) -> MemoryState {
     if level >= 2 {
         MemoryState::Low

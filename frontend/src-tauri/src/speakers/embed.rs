@@ -306,6 +306,7 @@ struct StoredMore<'a> {
     v: &'a [f32],
 }
 
+#[cfg(test)]
 pub fn tone(frequency: f32, seconds: f32, sample_rate: u32) -> Vec<f32> {
     let count = (seconds * sample_rate as f32) as usize;
     (0..count)

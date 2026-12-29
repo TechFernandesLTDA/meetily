@@ -19,7 +19,7 @@ export async function showRecordingNotification(): Promise<void> {
     if (showNotification) {
       let dontShowAgain = false;
 
-      const toastId = toast.info('🔴 Gravação iniciada', {
+      const toastId = toast.info('Gravação iniciada', {
         description: (
           <div className="space-y-3 min-w-[280px]">
             <p className="text-sm font-medium text-foreground">

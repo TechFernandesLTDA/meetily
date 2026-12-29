@@ -10,7 +10,7 @@ export function PermissionRow({ icon, title, description, status, isPending = fa
   const isChecking = isPending;
 
   const getButtonText = () => {
-    if (isChecking) return 'Verificando...';
+    if (isChecking) return 'Verificando…';
     if (isDenied) return 'Abrir ajustes';
     return 'Ativar';
   };
@@ -19,7 +19,7 @@ export function PermissionRow({ icon, title, description, status, isPending = fa
     <div
       className={cn(
         'flex items-center justify-between rounded-2xl border px-6 py-5',
-        'transition-all duration-150',
+        'transition-colors duration-150',
         isAuthorized ? 'border-input bg-muted' : isDenied ? 'border-danger/30 bg-danger-soft' : 'bg-card border-border'
       )}
     >

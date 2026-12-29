@@ -90,7 +90,7 @@ export function SpeakerNamePicker({
                     <span
                       className={cn(
                         'shrink-0 text-[11px]',
-                        choice.kind === 'suggested' ? 'text-primary' : 'text-muted-foreground',
+                        choice.kind === 'suggested' ? 'text-brand' : 'text-muted-foreground',
                       )}
                     >
                       {choice.hint}

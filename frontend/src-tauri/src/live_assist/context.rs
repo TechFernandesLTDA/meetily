@@ -513,7 +513,7 @@ fn most_common(values: impl Iterator<Item = String>, limit: usize) -> Vec<String
             None => counts.push((value, 1)),
         }
     }
-    counts.sort_by(|left, right| right.1.cmp(&left.1));
+    counts.sort_by_key(|entry| std::cmp::Reverse(entry.1));
     counts.into_iter().take(limit).map(|(name, _)| name).collect()
 }
 

@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/errorText';
 import React, { useState, useEffect } from 'react';
 import { Download, X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import {
@@ -123,7 +124,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       });
 
       console.log('[UpdateDialog] Update installed successfully');
-      toast.success('Atualização instalada. O app será reiniciado...');
+      toast.success('Atualização instalada. O app será reiniciado…');
 
       // Mark download as complete before closing
       setIsDownloading(false);
@@ -135,16 +136,16 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       await relaunch();
     } catch (err: any) {
       console.error('Update failed:', err);
-      setError(err.message || 'Não foi possível baixar ou instalar a atualização');
+      setError(errorText(err));
       setIsDownloading(false);
-      toast.error('Falha na atualização: ' + (err.message || 'erro desconhecido'));
+      toast.error('Falha na atualização', { description: errorText(err) });
     }
   };
 
   const formatDate = (dateString?: string) => {
     if (!dateString) return '';
     try {
-      return new Date(dateString).toLocaleDateString();
+      return new Date(dateString).toLocaleDateString('pt-BR');
     } catch {
       return dateString;
     }
@@ -206,7 +207,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
           </DialogTitle>
           <DialogDescription>
             {isDownloading
-              ? 'Baixando a versão mais recente...'
+              ? 'Baixando a versão mais recente…'
               : error
               ? 'Ocorreu um erro na atualização'
               : `Há uma nova versão (${updateInfo.version}) disponível`}
@@ -248,7 +249,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
               <div className="relative">
                 <div className="w-full bg-accent rounded-full h-3">
                   <div
-                    className="bg-primary h-3 rounded-full transition-all duration-150 ease-out"
+                    className="bg-primary h-3 rounded-full transition-[width] duration-150 ease-out"
                     style={{ width: `${Math.min(progress.percentage, 100)}%` }}
                   />
                 </div>

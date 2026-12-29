@@ -45,17 +45,21 @@ impl NotificationType {
 
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum NotificationPriority {
     Low,
+    #[default]
     Normal,
     High,
     Critical,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum NotificationTimeout {
     Never,
     Seconds(u64),
+    #[default]
     Default,
 }
 
@@ -97,38 +101,14 @@ impl Notification {
         self
     }
 
-    pub fn with_sound(mut self, sound: bool) -> Self {
-        self.sound = sound;
-        self
-    }
-
-    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
-        self.icon = Some(icon.into());
-        self
-    }
-
     pub fn with_id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
         self
     }
 
-    pub fn add_action(mut self, action: NotificationAction) -> Self {
-        self.actions.push(action);
-        self
-    }
 }
 
-impl Default for NotificationPriority {
-    fn default() -> Self {
-        NotificationPriority::Normal
-    }
-}
 
-impl Default for NotificationTimeout {
-    fn default() -> Self {
-        NotificationTimeout::Default
-    }
-}
 
 // Helper functions for creating common notifications
 impl Notification {

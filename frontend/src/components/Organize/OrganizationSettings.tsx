@@ -77,7 +77,7 @@ function EditableList({ id, label, hint, placeholder, items, onChange }: Editabl
               <button
                 type="button"
                 aria-label={`Remover ${item}`}
-                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="relative before:absolute before:-inset-1.5 before:content-[''] inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                 onClick={() => onChange(items.filter((existing) => existing !== item))}
               >
                 <X className="h-3 w-3" />
@@ -272,7 +272,7 @@ export function OrganizationSettings() {
               // onMouseDown mantém o foco (e o cursor) no campo
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => insertPlaceholder(placeholder.token)}
-              className="rounded-md border px-1.5 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="rounded-md border px-1.5 py-1 font-mono text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               {placeholder.token}
             </button>

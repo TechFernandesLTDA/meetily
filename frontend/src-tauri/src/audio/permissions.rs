@@ -1,6 +1,8 @@
 // macOS audio permissions handling
 use anyhow::Result;
-use log::{info, warn, error};
+use log::info;
+#[cfg(target_os = "macos")]
+use log::{error, warn};
 
 #[cfg(target_os = "macos")]
 use std::process::Command;
@@ -57,36 +59,6 @@ pub fn request_screen_recording_permission() -> Result<()> {
 #[cfg(not(target_os = "macos"))]
 pub fn request_screen_recording_permission() -> Result<()> {
     Ok(()) // Not required on other platforms
-}
-
-/// Check and request Audio Capture permission if not granted
-/// Returns true if permission is granted, false otherwise
-pub fn ensure_screen_recording_permission() -> bool {
-    if check_screen_recording_permission() {
-        return true;
-    }
-
-    warn!("Audio Capture permission not granted - requesting...");
-
-    if let Err(e) = request_screen_recording_permission() {
-        error!("Failed to request Audio Capture permission: {}", e);
-        return false;
-    }
-
-    false // Permission will be granted after restart
-}
-
-/// Tauri command to check Screen Recording permission
-#[tauri::command]
-pub async fn check_screen_recording_permission_command() -> bool {
-    check_screen_recording_permission()
-}
-
-/// Tauri command to request Screen Recording permission
-#[tauri::command]
-pub async fn request_screen_recording_permission_command() -> Result<(), String> {
-    request_screen_recording_permission()
-        .map_err(|e| e.to_string())
 }
 
 /// Trigger system audio permission request and verify it was granted

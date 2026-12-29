@@ -75,7 +75,7 @@ export const Section: React.FC<SectionProps> = ({
         {onSectionDelete && (
           <button
             onClick={() => onSectionDelete(sectionKey)}
-            className="text-muted-foreground/80 hover:text-muted-foreground"
+            className="text-muted-foreground hover:text-muted-foreground"
           >
             Excluir
           </button>

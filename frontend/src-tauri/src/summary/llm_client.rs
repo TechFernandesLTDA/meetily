@@ -115,7 +115,6 @@ pub struct ClaudeRequest {
 /// Minimum user-prompt size (chars) before we mark it as a cache breakpoint.
 /// Prefixes below the model's minimum are silently not cached, so this only
 /// avoids pointless markers on tiny prompts.
-
 /// Whether `model` is a Claude 5.x model, which accepts `output_config.effort`.
 /// Older models reject the field, so it is never sent to them.
 pub(crate) fn claude_supports_effort(model: &str) -> bool {

@@ -142,7 +142,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
             <div className="flex items-start gap-2">
                 <Tooltip>
                     <TooltipTrigger>
-                        <span className="text-xs text-muted-foreground/80 mt-1 flex-shrink-0 min-w-[50px]">
+                        <span className="text-xs text-muted-foreground mt-1 flex-shrink-0 min-w-[50px]">
                             {formatRecordingTime(timestamp)}
                         </span>
                     </TooltipTrigger>
@@ -161,7 +161,7 @@ const TranscriptSegment = memo(function TranscriptSegment({
                                 scope={renameScope}
                                 title="Dizer quem é esta voz"
                                 ariaLabel={`${speakerLabel}. Dizer quem é esta voz`}
-                                triggerClassName={cn('mb-0.5 text-[11px] font-semibold underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none', voiceTone)}
+                                triggerClassName={cn('relative before:absolute before:-inset-x-1 before:-inset-y-1 before:content-[""] mb-0.5 text-[11px] font-semibold underline decoration-dotted underline-offset-2 hover:text-foreground focus-visible:text-foreground focus-visible:outline-none', voiceTone)}
                             >
                                 {speakerLabel}
                             </SpeakerNamePicker>
@@ -377,7 +377,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             <p className="text-sm text-muted-foreground">
                                 {isPaused ? 'Gravação pausada' : 'Ouvindo…'}
                             </p>
-                            <p className="text-xs mt-1 text-muted-foreground/80">
+                            <p className="text-xs mt-1 text-muted-foreground">
                                 {isPaused ? 'Retome para continuar gravando.' : 'A transcrição aparece aqui assim que alguém falar.'}
                             </p>
                         </>
@@ -441,10 +441,10 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             {isLoadingMore ? (
                                 <div className="flex items-center gap-2 text-muted-foreground">
                                     <div className="w-4 h-4 border-2 border-border border-t-gray-600 rounded-full animate-spin" />
-                                    <span className="text-sm">Carregando mais...</span>
+                                    <span className="text-sm">Carregando mais…</span>
                                 </div>
                             ) : hasMore && totalCount > 0 ? (
-                                <span className="text-sm text-muted-foreground/80">
+                                <span className="text-sm text-muted-foreground">
                                     Mostrando {loadedCount} de {totalCount} trechos
                                 </span>
                             ) : null}
@@ -460,7 +460,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             className="flex items-center gap-2 mt-4 text-muted-foreground"
                         >
                             <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
-                            <span className="text-sm">Ouvindo...</span>
+                            <span className="text-sm">Ouvindo…</span>
                         </motion.div>
                     )}
                 </>
@@ -504,10 +504,10 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             {isLoadingMore ? (
                                 <div className="flex items-center gap-2 text-muted-foreground">
                                     <div className="w-4 h-4 border-2 border-border border-t-gray-600 rounded-full animate-spin" />
-                                    <span className="text-sm">Carregando mais...</span>
+                                    <span className="text-sm">Carregando mais…</span>
                                 </div>
                             ) : hasMore && totalCount > 0 ? (
-                                <span className="text-sm text-muted-foreground/80">
+                                <span className="text-sm text-muted-foreground">
                                     Mostrando {loadedCount} de {totalCount} trechos
                                 </span>
                             ) : null}
@@ -523,7 +523,7 @@ export const VirtualizedTranscriptView: React.FC<VirtualizedTranscriptViewProps>
                             className="flex items-center gap-2 mt-4 text-muted-foreground"
                         >
                             <div className="w-2 h-2 bg-primary rounded-full animate-pulse"></div>
-                            <span className="text-sm">Ouvindo...</span>
+                            <span className="text-sm">Ouvindo…</span>
                         </motion.div>
                     )}
                 </>

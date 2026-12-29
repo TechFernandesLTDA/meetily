@@ -1,3 +1,4 @@
+import { AudioLines, Check } from 'lucide-react';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -170,7 +171,7 @@ export function ParakeetModelManager({
             // Clean up throttle data
             progressThrottleRef.current.delete(modelName);
 
-            toast.success(`${displayInfo?.icon || '✓'} ${displayName} pronto`, {
+            toast.success(`${displayName} pronto`, {
               description: 'Modelo baixado e pronto para usar',
               duration: 4000
             });
@@ -276,7 +277,7 @@ export function ParakeetModelManager({
     try {
       const outcome = await ParakeetAPI.cancelDownload(modelName);
       if (outcome === 'pending') {
-        toast.info(`Cancelando ${displayName}...`, {
+        toast.info(`Cancelando ${displayName}…`, {
           description: 'O download ainda está sendo encerrado. Você poderá tentar de novo quando a limpeza terminar.',
           duration: 4000
         });
@@ -309,7 +310,7 @@ export function ParakeetModelManager({
         )
       );
 
-      toast.info(`Baixando ${displayName}...`, {
+      toast.info(`Baixando ${displayName}…`, {
         description: 'Isso pode levar alguns minutos',
         duration: 5000  // Auto-dismiss after 5 seconds
       });
@@ -490,7 +491,6 @@ function ModelCard({
   const [isHovered, setIsHovered] = useState(false);
   const displayInfo = getModelDisplayInfo(model.name);
   const displayName = displayInfo?.friendlyName || model.name;
-  const icon = displayInfo?.icon || '📦';
   const tagline = displayInfo?.tagline || model.description || '';
 
   const isAvailable = model.status === 'Available';
@@ -511,7 +511,7 @@ function ModelCard({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       className={`
-        relative rounded-lg border-2 transition-all cursor-pointer
+        relative rounded-lg border-2 transition-colors cursor-pointer
         ${isSelected && isAvailable
           ? 'border-primary bg-brand-soft'
           : isAvailable
@@ -536,7 +536,7 @@ function ModelCard({
           <div className="flex-1">
             {/* Model Name */}
             <div className="flex items-center gap-2 mb-1">
-              <span className="text-2xl">{icon}</span>
+              <AudioLines className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <h3 className="font-semibold text-foreground">{displayName}</h3>
               {isSelected && isAvailable && (
                 <motion.span
@@ -544,7 +544,7 @@ function ModelCard({
                   animate={{ scale: 1 }}
                   className="bg-primary text-white px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1"
                 >
-                  ✓
+                  <Check className="h-3 w-3" aria-hidden="true" /> Em uso
                 </motion.span>
               )}
             </div>
@@ -558,7 +558,7 @@ function ModelCard({
             {isAvailable && !isCancelling && (
               <>
                 <div className="flex items-center gap-1.5 text-success">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                  <div className="w-2 h-2 bg-success rounded-full"></div>
                   <span className="text-xs font-medium">Pronto</span>
                 </div>
                 <AnimatePresence>
@@ -572,7 +572,7 @@ function ModelCard({
                         e.stopPropagation();
                         onDelete();
                       }}
-                      className="text-muted-foreground/80 hover:text-danger transition-colors p-1"
+                      className="text-muted-foreground hover:text-danger transition-colors p-1"
                       title="Excluir o modelo para liberar espaço"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -602,7 +602,7 @@ function ModelCard({
                   e.stopPropagation();
                   onDownload();
                 }}
-                className="bg-red-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-red-700 transition-colors"
+                className="bg-destructive text-destructive-foreground px-3 py-1.5 rounded-md text-sm font-medium hover:bg-destructive/90 transition-colors"
               >
                 Tentar de novo
               </button>
@@ -615,7 +615,7 @@ function ModelCard({
                     e.stopPropagation();
                     onDelete();
                   }}
-                  className="bg-orange-600 text-white px-3 py-1.5 rounded-md text-sm font-medium hover:bg-orange-700 transition-colors"
+                  className="bg-destructive text-destructive-foreground px-3 py-1.5 rounded-md text-sm font-medium hover:bg-destructive/90 transition-colors"
                 >
                   Excluir
                 </button>
@@ -644,7 +644,7 @@ function ModelCard({
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-medium text-brand">
-                  {isCancelling ? 'Cancelando…' : 'Baixando...'}
+                  {isCancelling ? 'Cancelando…' : 'Baixando…'}
                 </span>
                 {!isCancelling && (
                   <span className="text-sm font-semibold text-brand">
@@ -683,7 +683,7 @@ function ModelCard({
                   {formatFileSize(model.size_mb * displayedProgress / 100)} / {formatFileSize(model.size_mb)}
                 </>
               ) : (
-                'Baixando...'
+                'Baixando…'
               )}
             </p>
           </motion.div>

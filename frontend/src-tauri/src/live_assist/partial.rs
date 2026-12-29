@@ -151,7 +151,7 @@ impl Scanner<'_> {
 
     /// Reads the top-level object. Returns when the input ends.
     fn read_root(&mut self) {
-        while let Some(ch) = self.chars.next() {
+        for ch in self.chars.by_ref() {
             if ch == '{' {
                 break;
             }

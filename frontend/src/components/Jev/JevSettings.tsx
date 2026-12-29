@@ -211,7 +211,7 @@ export function JevSettings() {
       {result && (
         <div
           role="status"
-          className={`rounded-lg border p-3 text-sm ${result.ok ? 'border-green-600/40 text-foreground' : 'border-destructive/50 text-destructive'}`}
+          className={`rounded-lg border p-3 text-sm ${result.ok ? 'border-success/40 text-foreground' : 'border-destructive/50 text-danger'}`}
         >
           <p>{result.message}</p>
           <p className="mt-1 text-xs text-muted-foreground">

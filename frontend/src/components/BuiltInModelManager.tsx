@@ -323,7 +323,7 @@ export function BuiltInModelManager({
                     {isAvailable && (
                       <>
                         <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-success">
-                          <span className="h-2 w-2 rounded-full bg-green-600"></span>
+                          <span className="h-2 w-2 rounded-full bg-success"></span>
                           Pronto
                         </span>
                         {selectedModel === model.name && (
@@ -456,7 +456,7 @@ export function BuiltInModelManager({
               {modelIsDownloading && progress !== undefined && (
                 <div className="mt-3 pt-3 border-t border-border">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-sm font-medium text-foreground">Baixando...</span>
+                    <span className="text-sm font-medium text-foreground">Baixando…</span>
                     <span className="text-sm font-semibold text-foreground">
                       {Math.round(progress)}%
                     </span>
@@ -477,7 +477,7 @@ export function BuiltInModelManager({
                   </div>
                   <div className="w-full h-2.5 bg-accent rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-primary rounded-full transition-all duration-150"
+                      className="h-full bg-primary rounded-full transition-[width] duration-150"
                       style={{ width: `${progress}%` }}
                     />
                   </div>

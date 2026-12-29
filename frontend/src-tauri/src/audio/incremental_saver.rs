@@ -134,7 +134,7 @@ impl IncrementalAudioSaver {
 
         // Clean up checkpoints directory
         info!("Cleaning up {} checkpoint files", self.checkpoint_count);
-        if let Err(_) = std::fs::remove_dir_all(&self.checkpoints_dir) {
+        if std::fs::remove_dir_all(&self.checkpoints_dir).is_err() {
             warn!("Failed to clean up checkpoints");
             // Non-fatal - user can manually delete
         }
@@ -178,7 +178,7 @@ impl IncrementalAudioSaver {
         
         let mut command = std::process::Command::new(ffmpeg_path);
         
-        command.args(&[
+        command.args([
             "-f", "concat",          // Use concat demuxer
             "-safe", "0",            // Allow absolute paths
             "-i", list_file.to_str().unwrap(),
@@ -311,7 +311,7 @@ pub async fn recover_audio_from_checkpoints(
 
     let mut command = std::process::Command::new(ffmpeg_path);
 
-    command.args(&[
+    command.args([
         "-f", "concat",
         "-safe", "0",
         "-i", concat_file_path.to_str().unwrap(),

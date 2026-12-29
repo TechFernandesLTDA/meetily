@@ -198,9 +198,6 @@ export const removeClient = (name: string, clearMeetings = false) =>
 
 export type ExportFormat = 'txt' | 'md';
 
-export const exportMeetingText = (meetingId: string, format: ExportFormat) =>
-  invoke<string>('export_meeting_text', { meetingId, format });
-
 /** Abre "Salvar como". Devolve o caminho gravado ou `null` se cancelado. */
 export const exportMeetingFile = (meetingId: string, format: ExportFormat) =>
   invoke<string | null>('export_meeting_file', { meetingId, format });

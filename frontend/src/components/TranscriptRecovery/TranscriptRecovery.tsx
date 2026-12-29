@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ConfirmationModal } from '@/components/ConfirmationModel/confirmation-modal';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { MeetingMetadata, StoredTranscript } from '@/services/indexedDBService';
@@ -46,6 +47,7 @@ export function TranscriptRecovery({
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
   const [isRecovering, setIsRecovering] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [askingDelete, setAskingDelete] = useState(false);
 
   // Reset selection when dialog opens
   useEffect(() => {
@@ -97,10 +99,7 @@ export function TranscriptRecovery({
   const handleDelete = async () => {
     if (!selectedMeetingId) return;
 
-    if (!confirm('Excluir esta reunião? Esta ação não pode ser desfeita.')) {
-      return;
-    }
-
+    setAskingDelete(false);
     setIsDeleting(true);
     try {
       await onDelete(selectedMeetingId);
@@ -276,7 +275,7 @@ export function TranscriptRecovery({
           </Button>
           <Button
             variant="destructive"
-            onClick={handleDelete}
+            onClick={() => setAskingDelete(true)}
             disabled={!selectedMeetingId || isRecovering || isDeleting}
           >
             {isDeleting ? (
@@ -309,6 +308,12 @@ export function TranscriptRecovery({
           </Button>
         </DialogFooter>
       </DialogContent>
+      <ConfirmationModal
+        isOpen={askingDelete}
+        text="A transcrição recuperável desta reunião será apagada. Não dá para desfazer."
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setAskingDelete(false)}
+      />
     </Dialog>
   );
 }

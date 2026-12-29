@@ -136,12 +136,12 @@ export function PreferenceSettings() {
 
   // Show loading only if we're actually loading and don't have cached data
   if (isLoadingPreferences && !notificationSettings && !storageLocations) {
-    return <div className="rounded-xl border bg-card p-5 text-[13px] text-muted-foreground">Carregando preferências...</div>
+    return <div className="rounded-xl border bg-card p-5 text-[13px] text-muted-foreground">Carregando preferências…</div>
   }
 
   // Show loading if notificationsEnabled hasn't been determined yet
   if (notificationsEnabled === null && !isLoadingPreferences) {
-    return <div className="rounded-xl border bg-card p-5 text-[13px] text-muted-foreground">Carregando preferências...</div>
+    return <div className="rounded-xl border bg-card p-5 text-[13px] text-muted-foreground">Carregando preferências…</div>
   }
 
   // Ensure we have a boolean value for the Switch component
@@ -183,7 +183,7 @@ export function PreferenceSettings() {
           <div className="p-4 border rounded-lg bg-muted">
             <div className="text-sm font-medium mb-2">Dados do app: banco e modelos</div>
             <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
-              {storageLocations?.database || 'Carregando...'}
+              {storageLocations?.database || 'Carregando…'}
             </div>
             <button
               onClick={() => handleOpenFolder('database')}
@@ -198,7 +198,7 @@ export function PreferenceSettings() {
           <div className="p-4 border rounded-lg bg-muted">
             <div className="text-sm font-medium mb-2">Gravações de reuniões</div>
             <div className="text-sm text-muted-foreground mb-3 break-all font-mono text-xs">
-              {storageLocations?.recordings || 'Carregando...'}
+              {storageLocations?.recordings || 'Carregando…'}
             </div>
             <button
               onClick={() => handleOpenFolder('recordings')}

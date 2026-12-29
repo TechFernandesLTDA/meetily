@@ -275,13 +275,6 @@ pub fn ensure_recordings_directory(path: &PathBuf) -> Result<()> {
     Ok(())
 }
 
-/// Generate a unique filename for a recording
-pub fn generate_recording_filename(format: &str) -> String {
-    let now = chrono::Utc::now();
-    let timestamp = now.format("%Y%m%d_%H%M%S");
-    format!("recording_{}.{}", timestamp, format)
-}
-
 /// Load recording preferences from store
 pub async fn load_recording_preferences<R: Runtime>(
     app: &AppHandle<R>,
@@ -474,34 +467,7 @@ pub async fn open_recordings_folder<R: Runtime>(app: AppHandle<R>) -> Result<(),
     Ok(())
 }
 
-#[tauri::command]
-pub async fn select_recording_folder<R: Runtime>(
-    _app: AppHandle<R>,
-) -> Result<Option<String>, String> {
-    // Use Tauri's dialog to select folder
-    // For now, return None - this would need to be implemented with tauri-plugin-dialog
-    // when it's available in the Cargo.toml
-    warn!("Folder selection not yet implemented - using dialog plugin");
-    Ok(None)
-}
-
 // Backend selection commands
-
-/// Get available audio capture backends for the current platform
-#[tauri::command]
-pub async fn get_available_audio_backends() -> Result<Vec<String>, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let backends = crate::audio::capture::get_available_backends();
-        Ok(backends.iter().map(|b| b.to_string()).collect())
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        // Only ScreenCaptureKit available on non-macOS
-        Ok(vec!["screencapturekit".to_string()])
-    }
-}
 
 /// Get current audio capture backend
 #[tauri::command]

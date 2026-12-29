@@ -35,7 +35,7 @@ const TranscriptContext = createContext<TranscriptContextType | undefined>(undef
 
 export function TranscriptProvider({ children }: { children: ReactNode }) {
   const [transcripts, setTranscripts] = useState<Transcript[]>([]);
-  const [meetingTitle, setMeetingTitle] = useState('+ New Call');
+  const [meetingTitle, setMeetingTitle] = useState('Nova reunião');
   const [currentMeetingId, setCurrentMeetingId] = useState<string | null>(null);
 
   // Recording state context - provides backend-synced state
@@ -336,7 +336,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         debugLog('✅ MAIN transcript listener setup complete');
       } catch (error) {
         console.error('❌ Failed to setup MAIN transcript listener:', error);
-        alert('Não foi possível preparar a transcrição ao vivo. Veja o console para detalhes.');
+        toast.error('Não foi possível preparar a transcrição ao vivo', { description: 'Feche e abra o app de novo antes de gravar.' });
       }
     };
 
@@ -408,7 +408,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
   const addTranscript = useCallback((update: TranscriptUpdate) => {
     debugLog('🎯 addTranscript called with:', {
       sequence_id: update.sequence_id,
-      text: update.text.substring(0, 50) + '...',
+      text_length: update.text.length,
       timestamp: update.timestamp,
       is_partial: update.is_partial
     });
@@ -426,7 +426,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
         t => t.text === update.text && t.timestamp === update.timestamp
       );
       if (exists) {
-        debugLog('🚫 Duplicate transcript detected, skipping:', update.text.substring(0, 30) + '...');
+        debugLog('🚫 Duplicate transcript detected, skipping');
         return prev;
       }
 
@@ -437,7 +437,7 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
       debugLog('✅ Added new transcript. New count:', sorted.length);
       debugLog('📝 Latest transcript:', {
         id: newTranscript.id,
-        text: newTranscript.text.substring(0, 30) + '...',
+        text_length: newTranscript.text.length,
         sequence_id: newTranscript.sequence_id
       });
 

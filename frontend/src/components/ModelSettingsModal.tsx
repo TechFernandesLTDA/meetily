@@ -16,7 +16,6 @@ import {
 } from '@/components/ui/select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Switch } from '@/components/ui/switch';
 import { Lock, Unlock, Eye, EyeOff, RefreshCw, CheckCircle2, XCircle, ChevronDown, ChevronUp, Download, ExternalLink, Check, ChevronsUpDown } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -155,7 +154,6 @@ export function ModelSettingsModal({
   const [hasAutoFetched, setHasAutoFetched] = useState<boolean>(false);
   const hasSyncedFromParent = useRef<boolean>(false);
   const hasLoadedInitialConfig = useRef<boolean>(false);
-  const [autoGenerateEnabled, setAutoGenerateEnabled] = useState<boolean>(true); // Default to true
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isEndpointSectionCollapsed, setIsEndpointSectionCollapsed] = useState<boolean>(true); // Collapsed by default
   const [ollamaNotInstalled, setOllamaNotInstalled] = useState<boolean>(false); // Track if Ollama is not installed
@@ -331,22 +329,6 @@ export function ModelSettingsModal({
 
     fetchModelConfig();
   }, [skipInitialFetch]);
-
-  // Fetch auto-generate setting on mount
-  useEffect(() => {
-    const fetchAutoGenerateSetting = async () => {
-      try {
-        const enabled = (await invoke('api_get_auto_generate_setting')) as boolean;
-        setAutoGenerateEnabled(enabled);
-        console.log('Auto-generate setting loaded:', enabled);
-      } catch (err) {
-        console.error('Failed to fetch auto-generate setting:', err);
-        // Keep default value (true) on error
-      }
-    };
-
-    fetchAutoGenerateSetting();
-  }, []);
 
   // Sync ollamaEndpoint state when modelConfig.ollamaEndpoint changes from parent
   useEffect(() => {
@@ -947,14 +929,14 @@ export function ModelSettingsModal({
                     className="flex-1 max-w-[200px] justify-between font-normal"
                   >
                     <span className="truncate">
-                      {modelConfig.model || "Selecione o modelo..."}
+                      {modelConfig.model || "Selecione o modelo…"}
                     </span>
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-[340px] p-0" align="start">
                   <Command>
-                    <CommandInput placeholder="Buscar modelos..." />
+                    <CommandInput placeholder="Buscar modelos…" />
                     <CommandList className="max-h-[300px]">
                       {(modelConfig.provider === 'openrouter' && isLoadingOpenRouter) ||
                        (modelConfig.provider === 'openai' && isLoadingOpenAI) ||
@@ -1138,6 +1120,7 @@ export function ModelSettingsModal({
             <Label>Chave de API</Label>
             <div className="relative mt-1">
               <Input
+                aria-label="Chave de API"
                 type={showApiKey ? 'text' : 'password'}
                 value={apiKey || ''}
                 onChange={(e) => setApiKey(e.target.value)}
@@ -1160,6 +1143,7 @@ export function ModelSettingsModal({
                     onClick={() => setIsApiKeyLocked(!isApiKeyLocked)}
                     className={isLockButtonVibrating ? 'animate-vibrate text-danger' : ''}
                     title={isApiKeyLocked ? 'Desbloquear para editar' : 'Bloquear para evitar edição'}
+                    aria-label={isApiKeyLocked ? 'Desbloquear a chave para editar' : 'Bloquear a chave'}
                   >
                     {isApiKeyLocked ? <Lock /> : <Unlock />}
                   </Button>
@@ -1169,6 +1153,7 @@ export function ModelSettingsModal({
                   variant="ghost"
                   size="icon"
                   onClick={() => setShowApiKey(!showApiKey)}
+                  aria-label={showApiKey ? 'Esconder a chave' : 'Mostrar a chave'}
                 >
                   {showApiKey ? <EyeOff /> : <Eye />}
                 </Button>
@@ -1223,6 +1208,7 @@ export function ModelSettingsModal({
                 <div className="flex gap-2 mt-1">
                   <div className="relative flex-1">
                     <Input
+                      aria-label="Endereço do Ollama"
                       type="url"
                       value={ollamaEndpoint}
                       onChange={(e) => {
@@ -1295,7 +1281,8 @@ export function ModelSettingsModal({
             {models.length > 0 && (
               <div className="mb-4">
                 <Input
-                  placeholder="Buscar modelos..."
+                  aria-label="Buscar modelos"
+                  placeholder="Buscar modelos…"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full"
@@ -1424,7 +1411,7 @@ export function ModelSettingsModal({
                           {modelIsDownloading && progress !== undefined && (
                             <div className="mt-3 pt-3 border-t border-border">
                               <div className="flex items-center justify-between mb-2">
-                                <span className="text-sm font-medium text-brand">Baixando...</span>
+                                <span className="text-sm font-medium text-brand">Baixando…</span>
                                 <span className="text-sm font-semibold text-brand">{Math.round(progress)}%</span>
                               </div>
                               <div className="w-full h-2 bg-accent rounded-full overflow-hidden">
@@ -1458,25 +1445,6 @@ export function ModelSettingsModal({
           </div>
         )}
       </div>
-
-      {/* Auto-generate summaries toggle */}
-      {/* <div className="mt-6 pt-6 border-t border-border">
-        <div className="flex items-center justify-between">
-          <div className="flex-1">
-            <Label htmlFor="auto-generate" className="text-base font-medium">
-              Gerar resumos automaticamente
-            </Label>
-            <p className="text-sm text-muted-foreground mt-1">
-              Gera o resumo automaticamente ao abrir reuniões que ainda não têm um
-            </p>
-          </div>
-          <Switch
-            id="auto-generate"
-            checked={autoGenerateEnabled}
-            onCheckedChange={setAutoGenerateEnabled}
-          />
-        </div>
-      </div> */}
 
       <div className="mt-6 flex justify-end">
         <Button

@@ -257,7 +257,7 @@ export function ImportAudioDialog({
           </DialogTitle>
           <DialogDescription>
             {isProcessing
-              ? progress?.message || 'Processando o áudio...'
+              ? progress?.message || 'Processando o áudio…'
               : error
               ? 'Ocorreu um erro na importação'
               : 'Importe um arquivo de áudio para criar uma reunião com transcrição'}
@@ -290,8 +290,9 @@ export function ImportAudioDialog({
 
                   {/* Editable title */}
                   <div className="space-y-1">
-                    <label className="text-sm font-medium text-foreground">Título da reunião</label>
+                    <label htmlFor="titulo-importado" className="text-sm font-medium text-foreground">Título da reunião</label>
                     <Input
+                      id="titulo-importado"
                       value={title}
                       onChange={(e) => {
                         setTitle(e.target.value);
@@ -307,7 +308,7 @@ export function ImportAudioDialog({
                 </div>
               ) : (
                 <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
-                  <FileAudio className="h-12 w-12 text-muted-foreground/80 mx-auto mb-4" />
+                  <FileAudio className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
                   <Button onClick={handleSelectFile} disabled={status === 'validating'}>
                     {status === 'validating' ? (
                       <>
@@ -387,7 +388,7 @@ export function ImportAudioDialog({
                             disabled={loadingModels}
                           >
                             <SelectTrigger className="w-full">
-                              <SelectValue placeholder={loadingModels ? 'Carregando modelos...' : 'Selecione o modelo'} />
+                              <SelectValue placeholder={loadingModels ? 'Carregando modelos…' : 'Selecione o modelo'} />
                             </SelectTrigger>
                             <SelectContent>
                               {availableModels.map((model) => (
@@ -415,7 +416,7 @@ export function ImportAudioDialog({
               <div className="relative">
                 <div className="w-full bg-accent rounded-full h-3">
                   <div
-                    className="bg-primary h-3 rounded-full transition-all duration-150 ease-out"
+                    className="bg-primary h-3 rounded-full transition-[width] duration-150 ease-out"
                     style={{ width: `${Math.min(progress.progress_percentage, 100)}%` }}
                   />
                 </div>

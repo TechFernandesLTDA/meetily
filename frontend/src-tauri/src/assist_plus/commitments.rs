@@ -6,7 +6,7 @@ pub struct Commitment {
 
 pub fn detect_commitments(text: &str) -> Vec<Commitment> {
     let mut found = Vec::new();
-    for sentence in text.split(|c| matches!(c, '.' | '!' | '?' | '\n')) {
+    for sentence in text.split(['.', '!', '?', '\n']) {
         let sentence = sentence.trim();
         if sentence.chars().count() < 8 {
             continue;

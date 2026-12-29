@@ -48,20 +48,20 @@ function ItemCard({
 }) {
   return (
     <article
-      className="rounded-lg border border-gray-200 bg-white p-3 shadow-sm"
+      className="rounded-lg border border-border bg-card p-3 shadow-sm"
       style={{ opacity: item.pinned ? 1 : fade }}
     >
       {item.origin && <OriginTag origin={item.origin} />}
-      <p className="text-sm text-gray-800 leading-relaxed">{item.text}</p>
+      <p className="text-sm text-foreground leading-relaxed">{item.text}</p>
       <div className="mt-2 flex gap-1">
-        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100" onClick={onCopy}>
+        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent" onClick={onCopy}>
           <Copy className="h-3.5 w-3.5" /> Copiar
         </button>
-        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100" onClick={onPin}>
+        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent" onClick={onPin}>
           {item.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
           {item.pinned ? 'Desafixar' : 'Fixar'}
         </button>
-        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-600 hover:bg-gray-100" onClick={onDismiss}>
+        <button type="button" className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent" onClick={onDismiss}>
           <X className="h-3.5 w-3.5" /> Descartar
         </button>
       </div>
@@ -103,27 +103,27 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
   };
 
   return (
-    <aside className={floating ? 'flex h-screen w-full flex-col bg-gray-50' : 'flex h-full w-[340px] shrink-0 flex-col border-l border-gray-200 bg-gray-50'}>
-      <header className="border-b border-gray-200 bg-white px-4 py-3">
+    <aside className={floating ? 'flex h-screen w-full flex-col bg-background' : 'flex h-full w-[340px] shrink-0 flex-col border-l border-border bg-background'}>
+      <header className="border-b border-border bg-card px-4 py-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">Ajuda ao vivo</h2>
-            <p className="text-xs text-gray-500">{shortcutHint}</p>
+            <h2 className="text-base font-semibold text-foreground">Ajuda ao vivo</h2>
+            <p className="text-xs text-muted-foreground">{shortcutHint}</p>
           </div>
           {!floating && (
-            <button type="button" className="rounded p-1 text-gray-500 hover:bg-gray-100" onClick={() => setPanelOpen(false)} title="Recolher" aria-label="Recolher painel">
+            <button type="button" className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => setPanelOpen(false)} title="Recolher" aria-label="Recolher painel">
               <ChevronRight className="h-4 w-4" />
             </button>
           )}
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           {status.recording && settings.enabled && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-1 font-medium text-emerald-700">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-1 font-medium text-success">
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
               Gravando · Ajuda ao vivo
             </span>
           )}
-          {status.busy && <span className="text-gray-500">Preparando sugestões…</span>}
+          {status.busy && <span className="text-muted-foreground">Preparando sugestões…</span>}
           {active && <UsageBadge usage={usage} />}
           {active && (
             <button
@@ -136,11 +136,11 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
             </button>
           )}
         </div>
-        {status.note && <p className="mt-2 text-xs text-amber-700">{status.note}</p>}
+        {status.note && <p className="mt-2 text-xs text-warning">{status.note}</p>}
         <div className="mt-3"><RecursosBar /></div>
         {status.recording && settings.enabled && <ContextInUse summary={contextSummary} />}
         {!floating && (
-          <button type="button" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline" onClick={openAlwaysOnTop}>
+          <button type="button" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-brand hover:underline" onClick={openAlwaysOnTop}>
             <AppWindow className="h-3.5 w-3.5" /> Abrir em janela sempre visível
           </button>
         )}
@@ -157,11 +157,11 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
       </header>
       <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
         {!status.recording && (
-          <p className="text-sm text-gray-500">Comece uma gravação para receber sugestões.</p>
+          <p className="text-sm text-muted-foreground">Comece uma gravação para receber sugestões.</p>
         )}
         {status.recording && !settings.enabled && (
-          <div className="space-y-2 rounded-xl border bg-white p-3">
-            <p className="text-sm text-gray-700">A ajuda ao vivo está desligada nesta reunião.</p>
+          <div className="space-y-2 rounded-xl border bg-card p-3">
+            <p className="text-sm text-foreground">A ajuda ao vivo está desligada nesta reunião.</p>
             <Button size="sm" onClick={() => switchHelp(true)}>Ligar nesta reunião</Button>
           </div>
         )}
@@ -191,17 +191,17 @@ export function LiveAssistPanel({ floating = false }: { floating?: boolean }) {
                   <span className="truncate text-[11px] text-muted-foreground">{section.hint}</span>
                 </div>
               ) : (
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">{section.title}</h3>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{section.title}</h3>
               )}
               {sectionList.length === 0 && provisional.length === 0 ? (
-                <p className="text-sm text-gray-400">{section.empty}</p>
+                <p className="text-sm text-muted-foreground">{section.empty}</p>
               ) : (
                 <div className="space-y-2">
                   {provisional.map((partial, index) => (
                     <ProvisionalItem key={`provisional-${index}`} text={partial.text} origin={partial.origin} />
                   ))}
                   {sectionList.map((item) => {
-                    const fade = item.pinned ? 1 : Math.max(0.4, 1 - unpinnedIndex * 0.18);
+                    const fade = item.pinned ? 1 : Math.max(0.8, 1 - unpinnedIndex * 0.07);
                     if (!item.pinned) unpinnedIndex += 1;
                     return (
                       <ItemCard

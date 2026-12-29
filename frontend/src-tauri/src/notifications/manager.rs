@@ -164,33 +164,6 @@ impl<R: Runtime> NotificationManager<R> {
         self.show_notification(notification).await
     }
 
-    /// Show a meeting reminder notification
-    pub async fn show_meeting_reminder(&self, minutes_until: u64, meeting_title: Option<String>) -> Result<()> {
-        let settings = self.settings.read().await;
-        if !settings.notification_preferences.show_meeting_reminders {
-            return Ok(());
-        }
-
-        // Check if this reminder time is enabled
-        if !settings.notification_preferences.meeting_reminder_minutes.contains(&minutes_until) {
-            return Ok(());
-        }
-
-        let notification = Notification::meeting_reminder(minutes_until, meeting_title);
-        self.show_notification(notification).await
-    }
-
-    /// Show a system error notification
-    pub async fn show_system_error(&self, error: String) -> Result<()> {
-        let settings = self.settings.read().await;
-        if !settings.notification_preferences.show_system_errors {
-            return Ok(());
-        }
-
-        let notification = Notification::system_error(error);
-        self.show_notification(notification).await
-    }
-
     /// Show a test notification
     pub async fn show_test_notification(&self) -> Result<()> {
         let notification = Notification::test_notification();
@@ -317,11 +290,6 @@ impl<R: Runtime> NotificationManager<R> {
     /// Clear all notifications
     pub async fn clear_notifications(&self) -> Result<()> {
         self.system_handler.clear_notifications().await
-    }
-
-    /// Check if the notification system is properly initialized and ready
-    pub async fn is_ready(&self) -> bool {
-        *self.initialized.read().await
     }
 
     /// Get notification statistics (for analytics/debugging)

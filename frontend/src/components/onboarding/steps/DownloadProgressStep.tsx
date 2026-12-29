@@ -412,7 +412,7 @@ export function DownloadProgressStep() {
         </div>
         <div>
           {state.status === 'waiting' && (
-            <span className="text-sm text-muted-foreground">Aguardando...</span>
+            <span className="text-sm text-muted-foreground">Aguardando…</span>
           )}
           {state.status === 'downloading' && (
             <Loader2 className="w-5 h-5 text-foreground animate-spin" />
@@ -436,7 +436,7 @@ export function DownloadProgressStep() {
         <div className="space-y-2">
           <div className="w-full h-2 bg-accent rounded-full overflow-hidden">
             <div
-              className="h-full bg-primary rounded-full transition-all duration-150"
+              className="h-full bg-primary rounded-full transition-[width] duration-150"
               style={{ width: `${state.progress}%` }}
             />
           </div>

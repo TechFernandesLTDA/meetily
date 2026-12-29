@@ -146,7 +146,7 @@ export function useMeetingActions(): { actions: MeetingActions; dialogs: React.R
         });
       }
       if (currentMeeting?.id === itemId) {
-        setCurrentMeeting({ id: 'intro-call', title: '+ New Call' });
+        setCurrentMeeting({ id: 'intro-call', title: 'Nova reunião' });
         router.push('/');
       }
     } catch (error) {

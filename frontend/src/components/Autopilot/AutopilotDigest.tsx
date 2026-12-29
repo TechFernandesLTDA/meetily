@@ -56,7 +56,7 @@ export function AutopilotDigest({ digest, onGenerate, hasModel, isGenerating, er
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={onGenerate} disabled={!hasModel || isGenerating} className="gap-2" title={hasModel ? undefined : 'Escolha um modelo nas Configurações primeiro'}>
               <Sparkles className="h-4 w-4" aria-hidden />
-              {isGenerating ? 'Gerando...' : error ? 'Tentar de novo' : 'Gerar resumo completo'}
+              {isGenerating ? 'Gerando…' : error ? 'Tentar de novo' : 'Gerar resumo completo'}
             </Button>
             {summaryStepOff && (
               <Button variant="ghost" className="text-muted-foreground" onClick={() => router.push('/settings?tab=summaryModels')}>

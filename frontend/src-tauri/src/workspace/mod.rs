@@ -216,7 +216,7 @@ pub(crate) fn is_generic_title(title: &str) -> bool {
     title.is_empty()
         || title.contains("gravacao automatica")
         // "Meeting 27_11_26_14_30_00", o nome padrão de uma gravação manual.
-        || title.strip_prefix("meeting ").map_or(false, |rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        || title.strip_prefix("meeting ").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         || title == "nova reuniao"
         || title.contains("new call")
 }

@@ -8,8 +8,6 @@ fn normalize(text: &str) -> String {
     for ch in text.chars() {
         if ch.is_alphanumeric() {
             out.extend(ch.to_lowercase());
-        } else if ch.is_whitespace() {
-            out.push(' ');
         } else {
             out.push(' ');
         }

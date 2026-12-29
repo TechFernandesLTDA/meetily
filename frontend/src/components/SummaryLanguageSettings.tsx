@@ -50,7 +50,7 @@ export function SummaryLanguageSettings() {
               >
                 <Pin
                   size={14}
-                  className={isPinned ? 'text-brand' : 'text-muted-foreground/80'}
+                  className={isPinned ? 'text-brand' : 'text-muted-foreground'}
                   fill={isPinned ? 'currentColor' : 'none'}
                 />
                 {labelForCode(code)}
@@ -59,7 +59,7 @@ export function SummaryLanguageSettings() {
                 type="button"
                 aria-label={`Remover ${labelForCode(code)}`}
                 onClick={() => removeRecent(code)}
-                className={`pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-brand hover:text-brand' : 'text-muted-foreground/80 hover:text-foreground'}`}
+                className={`relative before:absolute before:-inset-y-1 before:inset-x-0 before:content-[""] pr-2.5 pl-0.5 py-1 leading-none ${isPinned ? 'text-brand hover:text-brand' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 ×
               </button>
@@ -91,7 +91,7 @@ export function SummaryLanguageSettings() {
         </Popover>
       </div>
 
-      <p className="text-xs text-muted-foreground/80 mt-3">
+      <p className="text-xs text-muted-foreground mt-3">
         {pinned
           ? `Padrão: ${labelForCode(pinned)}. Clique de novo para remover. Máximo de 5 opções de troca rápida.`
           : 'Clique em um idioma para defini-lo como padrão. Máximo de 5 opções de troca rápida.'}

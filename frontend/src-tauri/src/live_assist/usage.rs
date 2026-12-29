@@ -18,7 +18,7 @@ pub const ECONOMY_GROUP_GAP: Duration = Duration::from_secs(45);
 pub const ECONOMY_MAX_RECENT_CHARS: usize = 1800;
 
 pub fn estimate_tokens(chars: usize) -> u64 {
-    (chars as u64 + 3) / 4
+    (chars as u64).div_ceil(4)
 }
 
 /// "auto" is economy for a cloud model only; "on" and "off" are manual.

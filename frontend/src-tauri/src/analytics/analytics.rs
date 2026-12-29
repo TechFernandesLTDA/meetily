@@ -229,10 +229,6 @@ impl AnalyticsClient {
         self.track_event("user_first_launch", Some(properties)).await
     }
 
-    pub async fn get_current_session(&self) -> Option<UserSession> {
-        self.current_session.lock().await.clone()
-    }
-
     pub async fn is_session_active(&self) -> bool {
         self.current_session.lock().await.is_some()
     }
@@ -277,14 +273,6 @@ impl AnalyticsClient {
         properties.insert("timestamp".to_string(), chrono::Utc::now().to_rfc3339());
         
         self.track_event("settings_changed", Some(properties)).await
-    }
-
-    pub async fn track_app_started(&self, version: &str) -> Result<(), String> {
-        let mut properties = HashMap::new();
-        properties.insert("app_version".to_string(), version.to_string());
-        properties.insert("timestamp".to_string(), chrono::Utc::now().to_rfc3339());
-        
-        self.track_event("app_started", Some(properties)).await
     }
 
     pub async fn track_feature_used(&self, feature_name: &str) -> Result<(), String> {
@@ -423,41 +411,6 @@ impl AnalyticsClient {
         self.config.enabled && self.client.is_some()
     }
 
-    pub async fn set_user_properties(&self, properties: HashMap<String, String>) -> Result<(), String> {
-        let client = match &self.client {
-            Some(client) => Arc::clone(client),
-            None => return Ok(()),
-        };
-
-        let user_id = match self.user_id.lock().await.clone() {
-            Some(id) => id,
-            None => {
-                eprintln!("Warning: Attempted to set user properties before user identification");
-                return Ok(());
-            }
-        };
-        
-        let properties = sanitize_analytics_properties(properties);
-        let mut event = Event::new("$set", &user_id);
-        
-        // Add user properties
-        for (key, value) in properties {
-            if let Err(e) = event.insert_prop(&key, value) {
-                eprintln!("Failed to add property {}: {}", key, e);
-            }
-        }
-        
-        if let Err(e) = client.capture(event).await {
-            eprintln!("Failed to set user properties: {}", e);
-        }
-        
-        Ok(())
-    }
-}
-
-// Helper function to create analytics client from config
-pub async fn create_analytics_client(config: AnalyticsConfig) -> AnalyticsClient {
-    AnalyticsClient::new(config).await
 }
 
 #[cfg(test)]

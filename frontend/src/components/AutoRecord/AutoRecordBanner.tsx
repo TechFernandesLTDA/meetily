@@ -63,7 +63,7 @@ export function AutoRecordBanner() {
   return (
     <div className={STRIP}>
       <div className={PILL}>
-        <span className="h-2 w-2 rounded-full bg-red-500" />
+        <span className="h-2 w-2 rounded-full bg-danger" />
         <span>
           Gravação automática{status.app ? ` · ${status.app}` : ''}. Avise as outras pessoas.
         </span>

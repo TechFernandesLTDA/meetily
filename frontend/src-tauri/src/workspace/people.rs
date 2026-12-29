@@ -197,7 +197,7 @@ pub fn parse_vtt(text: &str) -> Vec<Cue> {
         let line = line.trim();
         if let Some((from, to)) = line.split_once("-->") {
             flush(&mut timing, &mut speaker, &mut body);
-            let to = to.trim().split_whitespace().next().unwrap_or("");
+            let to = to.split_whitespace().next().unwrap_or("");
             if let (Some(start), Some(end)) = (parse_clock(from), parse_clock(to)) {
                 timing = Some((start, end));
             }

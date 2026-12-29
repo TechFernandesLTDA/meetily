@@ -38,20 +38,6 @@ pub struct SamplingParams {
 }
 
 impl SamplingParams {
-    /// Restrained near-greedy preset for fuller but still conservative output.
-    pub fn tight_structured(stop_tokens: Vec<String>) -> Self {
-        Self {
-            temperature: 0.1,
-            top_k: 20,
-            top_p: 0.88,
-            presence_penalty: 0.0,
-            frequency_penalty: 0.0,
-            repeat_penalty: 1.0,
-            penalty_last_n: 0,
-            stop_tokens,
-        }
-    }
-
     /// Summary-tuned Qwen 3.5 preset: non-greedy with mild repetition controls.
     pub fn qwen35_summary(stop_tokens: Vec<String>) -> Self {
         Self {

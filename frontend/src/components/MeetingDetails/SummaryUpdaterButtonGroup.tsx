@@ -35,7 +35,7 @@ export function SummaryUpdaterButtonGroup({
         {isSaving ? (
           <>
             <Loader2 className="animate-spin" />
-            <span className="hidden @[40rem]:inline">Salvando...</span>
+            <span className="hidden @[40rem]:inline">Salvando…</span>
           </>
         ) : (
           <>

@@ -417,6 +417,9 @@ impl ProfessionalAudioMixer {
     }
 }
 
+/// RNNoise on the microphone. Off: Whisper handles noise well by itself.
+const RNNOISE_APPLY_ENABLED: bool = false;
+
 /// Simplified audio capture without broadcast channels
 #[derive(Clone)]
 pub struct AudioCapture {
@@ -498,7 +501,7 @@ impl AudioCapture {
         // System audio doesn't need enhancement (already clean)
         let (noise_suppressor, high_pass_filter, normalizer) = if matches!(device_type, DeviceType::Microphone) {
             // Initialize noise suppression (RNNoise) at 48kHz - CONDITIONAL based on flag
-            let ns = if super::ffmpeg_mixer::RNNOISE_APPLY_ENABLED {
+            let ns = if RNNOISE_APPLY_ENABLED {
                 match NoiseSuppressionProcessor::new(TARGET_SAMPLE_RATE) {
                     Ok(processor) => {
                         info!("✅ RNNoise noise suppression ENABLED for microphone '{}' (10-15 dB reduction)", device.name);
@@ -772,7 +775,7 @@ impl AudioCapture {
             }
 
             // STEP 2: Apply RNNoise noise suppression (10-15 dB reduction) - CONDITIONAL
-            if super::ffmpeg_mixer::RNNOISE_APPLY_ENABLED {
+            if RNNOISE_APPLY_ENABLED {
                 if let Ok(mut ns_lock) = self.noise_suppressor.lock() {
                     if let Some(ref mut suppressor) = *ns_lock {
                         let before_len = mono_data.len();
@@ -875,7 +878,7 @@ impl AudioCapture {
             sample_rate: if self.needs_resampling { 48000 } else { self.sample_rate },
             timestamp,
             chunk_id,
-            device_type: self.device_type.clone(),
+            device_type: self.device_type,
         };
 
         // NOTE: Raw audio is NOT sent to recording saver to prevent echo
@@ -1148,7 +1151,7 @@ impl AudioPipeline {
 
     fn emit_mixed_window(&mut self, mic_window: &[f32], sys_window: &[f32], timestamp: f64) {
         // Simple mixing without aggressive ducking
-        let mixed_clean = self.mixer.mix_window(&mic_window, &sys_window);
+        let mixed_clean = self.mixer.mix_window(mic_window, sys_window);
 
         // NO POST-GAIN NEEDED: Microphone already normalized by EBU R128 to -23 LUFS
         // This is broadcast-standard loudness (Netflix/YouTube/Spotify level)

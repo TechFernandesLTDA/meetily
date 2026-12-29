@@ -220,7 +220,7 @@ impl WhisperEngine {
                 // Production mode fallback (shouldn't reach here, caller should provide path)
                 log::warn!("WhisperEngine: No models directory provided, using fallback path");
                 dirs::data_dir()
-                    .or_else(|| dirs::home_dir())
+                    .or_else(dirs::home_dir)
                     .ok_or_else(|| anyhow!("Could not find system data directory"))?
                     .join("Meetily")
                     .join("models")
@@ -299,7 +299,7 @@ impl WhisperEngine {
                                              filename);
                                     ModelStatus::Corrupted {
                                         file_size: file_size_bytes,
-                                        expected_min_size: (expected_min_size_mb * 1024 * 1024) as u64
+                                        expected_min_size: (expected_min_size_mb * 1024 * 1024)
                                     }
                                 }
                             }
@@ -308,7 +308,7 @@ impl WhisperEngine {
                                      filename, file_size_mb, size_mb);
                             ModelStatus::Corrupted {
                                 file_size: file_size_bytes,
-                                expected_min_size: (expected_min_size_mb * 1024 * 1024) as u64
+                                expected_min_size: (expected_min_size_mb * 1024 * 1024)
                             }
                         } else {
                             ModelStatus::Missing
@@ -323,7 +323,7 @@ impl WhisperEngine {
             let model_info = ModelInfo {
                 name: name.to_string(),
                 path: model_path,
-                size_mb: size_mb as u32,
+                size_mb,
                 accuracy: accuracy.to_string(),
                 speed: speed.to_string(),
                 status,
@@ -631,7 +631,7 @@ impl WhisperEngine {
         }
 
         let total_words = words.len() as f32;
-        let repeated_words: usize = word_counts.values().map(|&count| if count > 1 { count - 1 } else { 0 }).sum();
+        let repeated_words: usize = word_counts.values().map(|&count: &usize| count.saturating_sub(1)).sum();
 
         repeated_words as f32 / total_words
     }
@@ -1177,7 +1177,7 @@ impl WhisperEngine {
             };
 
             let time_since_last_report = last_report_time.elapsed().as_secs();
-            if progress >= last_progress_report + 1 || progress == 100 || time_since_last_report >= 2 {
+            if progress > last_progress_report || progress == 100 || time_since_last_report >= 2 {
                 let mut models = self.available_models.write().await;
                 if let Some(model_info) = models.get_mut(model_name) {
                     model_info.status = ModelStatus::Downloading { progress };

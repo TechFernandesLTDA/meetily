@@ -109,7 +109,7 @@ pub fn summary_passages(markdown: &str) -> Vec<NewPassage> {
 
     let mut out = Vec::new();
     let mut acc = String::new();
-    let mut push = |acc: &mut String, out: &mut Vec<NewPassage>| {
+    let push = |acc: &mut String, out: &mut Vec<NewPassage>| {
         let body = acc.trim();
         if !body.is_empty() {
             out.push(NewPassage {

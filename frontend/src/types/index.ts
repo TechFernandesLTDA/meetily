@@ -52,12 +52,6 @@ export interface Summary {
   [key: string]: Section;
 }
 
-export interface ApiResponse {
-  message: string;
-  num_chunks: number;
-  data: any[];
-}
-
 export interface SummaryResponse {
   status: string;
   summary: Summary;

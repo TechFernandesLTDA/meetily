@@ -1,3 +1,4 @@
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DeviceSelection } from "@/components/DeviceSelection";
 import { cachedDeviceLabel } from "@/lib/audioDevices";
 import { LanguageSelection } from "@/components/LanguageSelection";
@@ -55,19 +56,11 @@ export function SettingsModals({
   return <>
     {/* Device Settings Modal */}
     {modals.deviceSettings && (
-      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-        <div className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-md">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-semibold text-foreground">Dispositivos de áudio</h3>
-            <button
-              onClick={() => onClose('deviceSettings')}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+      <Dialog open onOpenChange={(open) => { if (!open) onClose('deviceSettings'); }}>
+        <DialogContent aria-describedby={undefined} className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Dispositivos de áudio</DialogTitle>
+          </DialogHeader>
 
           <DeviceSelection
             selectedDevices={selectedDevices}
@@ -90,25 +83,17 @@ export function SettingsModals({
               Concluir
             </button>
           </div>
-        </div>
-      </div>
+        </DialogContent>
+      </Dialog>
     )}
 
     {/* Language Settings Modal */}
     {modals.languageSettings && (
-      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-        <div className="bg-card rounded-lg p-6 max-w-md w-full mx-4 shadow-md">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="text-lg font-semibold text-foreground">Idioma</h3>
-            <button
-              onClick={() => onClose('languageSettings')}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+      <Dialog open onOpenChange={(open) => { if (!open) onClose('languageSettings'); }}>
+        <DialogContent aria-describedby={undefined} className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Idioma</DialogTitle>
+          </DialogHeader>
 
           <LanguageSelection
             selectedLanguage={selectedLanguage}
@@ -125,28 +110,18 @@ export function SettingsModals({
               Concluir
             </button>
           </div>
-        </div>
-      </div>
+        </DialogContent>
+      </Dialog>
     )}
 
     {/* Model Selection Modal */}
     {modals.modelSelector && (
-      <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-        <div className="bg-card rounded-lg max-w-4xl w-full mx-4 shadow-md max-h-[90vh] flex flex-col">
+      <Dialog open onOpenChange={(open) => { if (!open) onClose('modelSelector'); }}>
+        <DialogContent aria-describedby={undefined} className="flex max-h-[90vh] max-w-4xl flex-col gap-0 p-0">
           {/* Fixed Header */}
-          <div className="flex justify-between items-center p-6 pb-4 border-b border-border">
-            <h3 className="text-lg font-semibold text-foreground">
-              {messages.modelSelector ? 'Configure o reconhecimento de fala' : 'Modelo de transcrição'}
-            </h3>
-            <button
-              onClick={() => onClose('modelSelector')}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+          <DialogHeader className="border-b border-border p-6 pb-4">
+            <DialogTitle>{messages.modelSelector ? 'Configure o reconhecimento de fala' : 'Modelo de transcrição'}</DialogTitle>
+          </DialogHeader>
 
           {/* Scrollable Content */}
           <div className="flex-1 overflow-y-auto p-6 pt-4">
@@ -165,6 +140,7 @@ export function SettingsModals({
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label="Mostrar indicadores de confiança"
                   checked={showConfidenceIndicator}
                   onChange={(e) => toggleConfidenceIndicator(e.target.checked)}
                   className="sr-only peer"
@@ -184,8 +160,8 @@ export function SettingsModals({
               {messages.modelSelector ? 'Cancelar' : 'Concluir'}
             </button>
           </div>
-        </div>
-      </div>
+        </DialogContent>
+      </Dialog>
     )}
 
     {/* Error Alert Modal */}

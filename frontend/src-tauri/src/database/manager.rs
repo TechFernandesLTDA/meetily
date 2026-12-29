@@ -1,5 +1,5 @@
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
-use sqlx::{migrate::MigrateDatabase, Result, Sqlite, SqlitePool, Transaction};
+use sqlx::{migrate::MigrateDatabase, Result, Sqlite, SqlitePool};
 use std::str::FromStr;
 use std::time::Duration;
 use std::fs;
@@ -15,7 +15,7 @@ impl DatabaseManager {
     pub async fn new(tauri_db_path: &str, backend_db_path: &str) -> Result<Self> {
         if let Some(parent_dir) = Path::new(tauri_db_path).parent() {
             if !parent_dir.exists() {
-                fs::create_dir_all(parent_dir).map_err(|e| sqlx::Error::Io(e))?;
+                fs::create_dir_all(parent_dir).map_err(sqlx::Error::Io)?;
             }
         }
 
@@ -26,7 +26,7 @@ impl DatabaseManager {
                     backend_db_path,
                     tauri_db_path
                 );
-                fs::copy(backend_db_path, tauri_db_path).map_err(|e| sqlx::Error::Io(e))?;
+                fs::copy(backend_db_path, tauri_db_path).map_err(sqlx::Error::Io)?;
             } else {
                 log::info!("Creating database at {}", tauri_db_path);
                 Sqlite::create_database(tauri_db_path).await?;
@@ -60,7 +60,7 @@ impl DatabaseManager {
             .app_data_dir()
             .expect("failed to get app data dir");
         if !app_data_dir.exists() {
-            fs::create_dir_all(&app_data_dir).map_err(|e| sqlx::Error::Io(e))?;
+            fs::create_dir_all(&app_data_dir).map_err(sqlx::Error::Io)?;
         }
 
         // Define database paths
@@ -153,7 +153,7 @@ impl DatabaseManager {
             .expect("failed to get app data dir");
 
         if !app_data_dir.exists() {
-            fs::create_dir_all(&app_data_dir).map_err(|e| sqlx::Error::Io(e))?;
+            fs::create_dir_all(&app_data_dir).map_err(sqlx::Error::Io)?;
         }
 
         // Copy legacy database to app data directory as meeting_minutes.db
@@ -164,7 +164,7 @@ impl DatabaseManager {
             target_legacy_path.display()
         );
 
-        fs::copy(legacy_db_path, &target_legacy_path).map_err(|e| sqlx::Error::Io(e))?;
+        fs::copy(legacy_db_path, &target_legacy_path).map_err(sqlx::Error::Io)?;
 
         // Now use the standard initialization which will detect and migrate the legacy db
         Self::new_from_app_handle(app_handle).await
@@ -172,26 +172,6 @@ impl DatabaseManager {
 
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
-    }
-
-    pub async fn with_transaction<T, F, Fut>(&self, f: F) -> Result<T>
-    where
-        F: FnOnce(&mut Transaction<'_, Sqlite>) -> Fut,
-        Fut: std::future::Future<Output = Result<T>>,
-    {
-        let mut tx = self.pool.begin().await?;
-        let result = f(&mut tx).await;
-
-        match result {
-            Ok(val) => {
-                tx.commit().await?;
-                Ok(val)
-            }
-            Err(err) => {
-                tx.rollback().await?;
-                Err(err)
-            }
-        }
     }
 
     /// Cleanup database connection and checkpoint WAL

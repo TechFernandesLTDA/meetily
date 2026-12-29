@@ -31,7 +31,7 @@ export function MeetingChips({ meeting, onClick }: { meeting: MeetingOrg; onClic
       type="button"
       onClick={onClick}
       aria-label="Editar classificação"
-      className="hidden items-center gap-1.5 rounded-md sm:flex"
+      className="relative before:absolute before:-inset-1.5 before:content-[''] hidden items-center gap-1.5 rounded-md sm:flex"
     >
       {chips}
     </button>

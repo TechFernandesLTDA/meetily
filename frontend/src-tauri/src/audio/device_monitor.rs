@@ -72,15 +72,6 @@ impl MonitoredDevice {
         }
     }
 
-    /// Get appropriate reconnect check interval
-    #[allow(dead_code)]
-    fn reconnect_interval(&self) -> Duration {
-        if self.is_bluetooth {
-            Duration::from_secs(5) // Check every 5s for Bluetooth
-        } else {
-            Duration::from_secs(3) // Check every 3s for wired devices
-        }
-    }
 }
 
 //---------- Core Audio callback-driven device detection (macOS)----------

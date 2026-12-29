@@ -1,5 +1,6 @@
 'use client';
 
+import { Copy, Trash2 } from 'lucide-react';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Summary, Block } from '@/types';
 import { Section } from './Section';
@@ -559,7 +560,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
 
   const convertToMarkdown = () => {
     let markdown = `# Resumo da reunião gerado por IA: ${meeting?.id || 'Desconhecida'} - ${meeting?.title || 'Reunião sem título'}\n\n`;
-    markdown += `## Data: ${meeting?.created_at ? new Date(meeting.created_at).toLocaleDateString() : new Date().toLocaleDateString()}\n\n`;
+    markdown += `## Data: ${meeting?.created_at ? new Date(meeting.created_at).toLocaleDateString('pt-BR') : new Date().toLocaleDateString('pt-BR')}\n\n`;
     
     Object.entries(currentSummary).forEach(([key, section]) => {
       if (key === 'title') {
@@ -626,8 +627,8 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
           </h3>
           <p className="text-brand text-sm">
             {status === 'processing' 
-              ? 'Analisando a transcrição...' 
-              : 'Criando um resumo detalhado da reunião...'}
+              ? 'Analisando a transcrição…' 
+              : 'Criando um resumo detalhado da reunião…'}
           </p>
         </div>
       </div>
@@ -664,6 +665,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
           ref={hiddenInputRef}
           className="sr-only"
           readOnly
+          aria-hidden="true"
           value={getSelectedBlocksContent()}
           tabIndex={-1}
         />
@@ -684,14 +686,14 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
             className="w-full px-4 py-2 text-left hover:bg-muted flex items-center space-x-2"
             onClick={handleCopyBlocks}
           >
-            <span className="text-muted-foreground">📋</span>
+            <Copy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
             <span>Copiar {selectedBlocks.length > 1 ? `${selectedBlocks.length} blocos` : 'bloco'}</span>
           </button>
           <button
             className="w-full px-4 py-2 text-left hover:bg-muted text-danger flex items-center space-x-2"
             onClick={handleDeleteBlocks}
           >
-            <span>🗑️</span>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
             <span>Excluir {selectedBlocks.length > 1 ? `${selectedBlocks.length} blocos` : 'bloco'}</span>
           </button>
         </div>
@@ -774,7 +776,7 @@ export const AISummary = ({ summary, status, error, onSummaryChange, onRegenerat
             }}
             className="px-2 py-1 text-sm bg-muted hover:bg-accent rounded-md flex items-center space-x-1"
           >
-            <span>📋</span>
+            <Copy className="h-4 w-4" aria-hidden="true" />
             <span>Copiar</span>
           </button>
           <button

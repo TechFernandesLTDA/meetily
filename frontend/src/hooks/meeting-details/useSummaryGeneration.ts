@@ -119,11 +119,11 @@ export function useSummaryGeneration({
   const getSummaryStatusMessage = useCallback((status: SummaryStatus) => {
     switch (status) {
       case 'processing':
-        return 'Processando a transcrição...';
+        return 'Processando a transcrição…';
       case 'summarizing':
-        return 'Gerando o resumo...';
+        return 'Gerando o resumo…';
       case 'regenerating':
-        return 'Gerando o resumo de novo...';
+        return 'Gerando o resumo de novo…';
       case 'completed':
         return 'Resumo concluído';
       case 'error':
@@ -350,7 +350,7 @@ export function useSummaryGeneration({
       if (customPrompt.trim()) {
         await Analytics.trackCustomPromptUsed(customPrompt.trim().length);
       }
-      toast.info((isRegeneration ? 'Gerando o resumo de novo...' : 'Gerando o resumo...'), {
+      toast.info((isRegeneration ? 'Gerando o resumo de novo…' : 'Gerando o resumo…'), {
         description: `Usando ${modelConfig.provider}/${modelConfig.model}`,
         duration: 3000,
       });
@@ -465,7 +465,7 @@ export function useSummaryGeneration({
 
   const startSummary = useCallback(async (customPrompt: string = '') => {
     if (isModelConfigLoading) {
-      toast.info('Carregando a configuração do modelo, aguarde...');
+      toast.info('Carregando a configuração do modelo, aguarde…');
       return;
     }
     const allTranscripts = await fetchAllTranscripts(meeting.id);

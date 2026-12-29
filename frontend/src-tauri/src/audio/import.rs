@@ -325,8 +325,8 @@ async fn run_import<R: Runtime>(
     }
 
     info!(
-        "Starting import for '{}' from {} with language {:?}, model {:?}, provider {:?}",
-        title, source_path, language, model, provider
+        "Starting import with language {:?}, model {:?}, provider {:?}",
+        language, model, provider
     );
 
     // Determine which provider to use (default to whisper)
@@ -362,7 +362,7 @@ async fn run_import<R: Runtime>(
         .map_err(|e| anyhow!("Copy task join error: {}", e))?
         .map_err(|e| anyhow!("Failed to copy audio file: {}", e))?;
 
-    info!("Copied audio to: {}", dest_path.display());
+    info!("Copied the audio to the meeting folder");
 
     // Check for cancellation
     if IMPORT_CANCELLED.load(Ordering::SeqCst) {
@@ -924,7 +924,7 @@ fn write_import_metadata(
     std::fs::write(&temp_path, &json_string)?;
     std::fs::rename(&temp_path, &metadata_path)?;
 
-    info!("Wrote metadata.json to {}", metadata_path.display());
+    info!("Wrote metadata.json");
     Ok(())
 }
 
@@ -945,7 +945,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
         app_clone
             .dialog()
             .file()
-            .add_filter("Audio Files", &AUDIO_EXTENSIONS.iter().map(|s| *s).collect::<Vec<_>>())
+            .add_filter("Arquivos de áudio", AUDIO_EXTENSIONS)
             .blocking_pick_file()
     })
     .await
@@ -954,7 +954,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
     match file_path {
         Some(path) => {
             let path_str = path.to_string();
-            info!("User selected: {}", path_str);
+            info!("The user selected a file to import");
 
             match validate_audio_file(Path::new(&path_str)) {
                 Ok(info) => Ok(Some(info)),
@@ -974,7 +974,7 @@ pub async fn select_and_validate_audio_command<R: Runtime>(
 /// Validate an audio file from a given path (for drag-drop)
 #[tauri::command]
 pub async fn validate_audio_file_command(path: String) -> Result<AudioFileInfo, String> {
-    info!("Validating audio file: {}", path);
+    info!("Validating audio file");
     validate_audio_file(Path::new(&path)).map_err(|e| e.to_string())
 }
 
@@ -1015,12 +1015,6 @@ pub async fn cancel_import_command() -> Result<(), String> {
     }
     cancel_import();
     Ok(())
-}
-
-/// Check if import is in progress
-#[tauri::command]
-pub async fn is_import_in_progress_command() -> bool {
-    is_import_in_progress()
 }
 
 #[cfg(test)]

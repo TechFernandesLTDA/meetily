@@ -150,7 +150,7 @@ function TagInput({ id, tags, onChange, suggestions }: TagInputProps) {
             <button
               type="button"
               aria-label={`Remover etiqueta ${tag}`}
-              className="rounded-sm text-muted-foreground hover:text-foreground"
+              className="relative before:absolute before:-inset-1.5 before:content-[''] rounded-sm text-muted-foreground hover:text-foreground"
               onClick={(event) => {
                 event.stopPropagation();
                 onChange(tags.filter((existing) => existing !== tag));

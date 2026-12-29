@@ -42,7 +42,7 @@ export const DIRECTION_LABELS: Record<TaskDirection, string> = {
 
 const DUE_CLASSES = {
   overdue: 'bg-danger-soft text-danger',
-  today: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+  today: 'bg-warning-soft text-warning',
   soon: 'bg-muted text-foreground',
   later: 'bg-muted text-muted-foreground',
   none: 'bg-muted text-muted-foreground',
@@ -110,7 +110,7 @@ function TaskMenuItems({ task, onEdit, onMove, onRemove, Item, Separator }: {
           </Item>
         ))}
       <Separator />
-      <Item onSelect={onRemove} className="text-destructive focus:text-destructive">
+      <Item onSelect={onRemove} className="text-danger focus:text-danger">
         <Trash2 /> Excluir
       </Item>
     </>
@@ -151,7 +151,7 @@ function TaskRow({ task, showMeeting, onChanged }: { task: Task; showMeeting: bo
             aria-label={done ? 'Reabrir tarefa' : 'Concluir tarefa'}
             onClick={toggleDone}
             className={cn(
-              'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'relative before:absolute before:-inset-1.5 before:content-[""] mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
               done ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/50 hover:border-primary',
             )}
           >

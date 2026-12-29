@@ -261,7 +261,7 @@ pub fn sanitize_citations(answer: &str, count: usize) -> String {
         if chars[i] == '[' {
             if let Some(close) = chars[i + 1..].iter().position(|c| *c == ']') {
                 let inner: String = chars[i + 1..i + 1 + close].iter().collect();
-                let numbers: Vec<&str> = inner.split(|c| c == ',' || c == ';').map(str::trim).collect();
+                let numbers: Vec<&str> = inner.split([',', ';']).map(str::trim).collect();
                 if !numbers.is_empty() && numbers.iter().all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())) {
                     for number in numbers {
                         if let Ok(value) = number.parse::<usize>() {
@@ -307,7 +307,7 @@ pub async fn llm_info(pool: &SqlitePool) -> LlmInfo {
     };
     if cloud && problem.is_none() {
         let has_key = if provider == "custom-openai" {
-            hint.custom_endpoint.as_deref().map_or(false, |endpoint| !endpoint.trim().is_empty())
+            hint.custom_endpoint.as_deref().is_some_and(|endpoint| !endpoint.trim().is_empty())
         } else {
             !hint.api_key.trim().is_empty()
         };
@@ -385,10 +385,10 @@ fn allowed_meetings(
         crate::organize::find_known_client_in_text(&fold(question), &known)
     };
     let client_key = client.as_ref().map(|c| fold(c));
-    let any_with_client = client_key.as_ref().map_or(false, |key| {
+    let any_with_client = client_key.as_ref().is_some_and(|key| {
         metas
             .values()
-            .any(|m| m.client.as_ref().map_or(false, |c| &fold(c) == key))
+            .any(|m| m.client.as_ref().is_some_and(|c| &fold(c) == key))
     });
     let mut allowed = HashSet::new();
     for meta in metas.values() {
@@ -408,7 +408,7 @@ fn allowed_meetings(
             let matches = meta
                 .client
                 .as_ref()
-                .map_or(false, |c| Some(fold(c)) == client_key);
+                .is_some_and(|c| Some(fold(c)) == client_key);
             if !matches {
                 continue;
             }

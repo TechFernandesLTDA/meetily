@@ -26,7 +26,7 @@ As causas vieram da análise local de 107 reuniões (51 h) do próprio uso. Nenh
 
 | Área | Mudança | Onde |
 | --- | --- | --- |
-| Segurança (§17) | A janela da ajuda ao vivo tem permissão própria, sem acesso a arquivos. Antes ela tinha a mesma da janela principal, com `fs:read-all` e `fs:write-all`. | `tauri.conf.json` (capability `live-assist`) |
+| Segurança (§17) | A janela da ajuda ao vivo tem permissão própria, sem acesso a arquivos. Antes ela tinha a mesma da janela principal, com `fs:read-all` e `fs:write-all`. Desde `feat/refinamentos`, a janela principal também não tem permissão de arquivos pela interface: o componente foi retirado. | `tauri.conf.json` (capability `live-assist`) |
 | Conteúdo | O título automático não começa mais por "Outros ·" quando a reunião não tem cliente. | `organize/title.rs` |
 | Dados | Salvar uma transcrição igual à de uma reunião já salva (tela de recuperação) abre a reunião existente em vez de criar uma cópia. | `database/repositories/transcript.rs` |
 
