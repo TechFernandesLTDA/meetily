@@ -492,6 +492,11 @@ impl RecordingManager {
         self.state.has_fatal_error()
     }
 
+    /// Set the configured base recordings folder for this recording session
+    pub fn set_recordings_folder(&mut self, folder: std::path::PathBuf) {
+        self.recording_saver.set_base_folder(folder);
+    }
+
     /// Set the meeting name for this recording session
     pub fn set_meeting_name(&mut self, name: Option<String>) {
         self.recording_saver.set_meeting_name(name);

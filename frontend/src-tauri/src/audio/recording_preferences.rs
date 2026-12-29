@@ -266,6 +266,14 @@ pub fn get_default_recordings_folder() -> PathBuf {
     }
 }
 
+/// Returns the configured recordings folder when non-empty, otherwise the platform default.
+pub fn resolve_recordings_folder(preferred: Option<&PathBuf>) -> PathBuf {
+    preferred
+        .filter(|path| !path.as_os_str().is_empty())
+        .cloned()
+        .unwrap_or_else(get_default_recordings_folder)
+}
+
 /// Ensure the recordings directory exists
 pub fn ensure_recordings_directory(path: &PathBuf) -> Result<()> {
     if !path.exists() {
@@ -906,5 +914,19 @@ mod device_preference_tests {
         normalize_device_preferences(&mut prefs, &[AudioDevice::new("BlackHole".into(), DeviceType::Output)]);
         assert_eq!(prefs.preferred_system_device.as_deref(), Some("BlackHole"));
         assert_eq!(prefs.device_selection_version[1], 1);
+    }
+
+    #[test]
+    fn resolve_recordings_folder_prefers_configured_path_and_falls_back_when_empty() {
+        let custom = PathBuf::from("/tmp/meetily-custom-folder");
+        assert_eq!(resolve_recordings_folder(Some(&custom)), custom);
+        assert_eq!(
+            resolve_recordings_folder(Some(&PathBuf::new())),
+            get_default_recordings_folder()
+        );
+        assert_eq!(
+            resolve_recordings_folder(None),
+            get_default_recordings_folder()
+        );
     }
 }

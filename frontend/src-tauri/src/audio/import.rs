@@ -20,7 +20,7 @@ use uuid::Uuid;
 use super::audio_processing::create_meeting_folder;
 use super::common::{create_transcript_segments, split_segment_at_silence, write_transcripts_json};
 use super::constants::AUDIO_EXTENSIONS;
-use super::recording_preferences::get_default_recordings_folder;
+use super::recording_preferences::{load_recording_preferences, resolve_recordings_folder};
 
 /// Global flag to track if import is in progress
 static IMPORT_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
@@ -339,8 +339,15 @@ async fn run_import<R: Runtime>(
         return Err(anyhow!("Import cancelled"));
     }
 
-    // Create meeting folder
-    let base_folder = get_default_recordings_folder();
+    // Create meeting folder in the configured recordings directory (falls back to default).
+    let preferred_folder = match load_recording_preferences(&app).await {
+        Ok(prefs) => Some(prefs.save_folder),
+        Err(e) => {
+            warn!("Could not load recording preferences for import: {}; using default folder", e);
+            None
+        }
+    };
+    let base_folder = resolve_recordings_folder(preferred_folder.as_ref());
     let meeting_folder = create_meeting_folder(&base_folder, &title, false)?;
 
     // Copy audio file to meeting folder
