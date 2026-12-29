@@ -3467,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "meetily"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "anyhow",
  "async-trait",

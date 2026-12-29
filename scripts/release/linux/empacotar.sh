@@ -43,12 +43,21 @@ cd /work/frontend
 # emulação, a chamada falhou de forma intermitente. A saída vai para um
 # registro, mostrado só se der erro.
 REGISTRO="$XDG_CACHE_HOME/empacotar.log"
-if ! CI=true tauri bundle --verbose --bundles deb,appimage --target "$ALVO" \
-     --config '{"bundle":{"createUpdaterArtifacts":false}}' > "$REGISTRO" 2>&1; then
-  tail -60 "$REGISTRO" >&2
-  echo "ERRO: o tauri bundle falhou (registro completo em $REGISTRO, no volume meetily-linux-fontes)." >&2
-  exit 1
-fi
+empacotar() { # <tipo> <configuração>
+  restaurar
+  if ! CI=true tauri bundle --verbose --bundles "$1" --target "$ALVO" \
+       --config "$2" >> "$REGISTRO" 2>&1; then
+    tail -60 "$REGISTRO" >&2
+    echo "ERRO: o tauri bundle ($1) falhou (registro completo em $REGISTRO, no volume meetily-linux-fontes)." >&2
+    exit 1
+  fi
+}
+: > "$REGISTRO"
+# No .deb o ffmpeg do app não pode ir para /usr/bin: lá mora o do pacote
+# "ffmpeg" do sistema, e o dpkg recusa a instalação.
+empacotar deb '{"bundle":{"createUpdaterArtifacts":false,"externalBin":["binaries/llama-helper"],"linux":{"deb":{"files":{"/usr/lib/meetily-live-plus/ffmpeg":"binaries/ffmpeg-x86_64-unknown-linux-gnu"}}}}}'
+empacotar appimage '{"bundle":{"createUpdaterArtifacts":false}}'
+
 grep -E 'Bundling|Finished' "$REGISTRO" || true
 
 DEB="$(find "$PACOTES/deb" -maxdepth 1 -name '*.deb' | head -1)"

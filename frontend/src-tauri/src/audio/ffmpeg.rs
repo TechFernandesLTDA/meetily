@@ -34,6 +34,17 @@ fn find_ffmpeg_path_internal() -> Option<PathBuf> {
                 debug!("Found bundled ffmpeg: {:?}", bundled);
                 return Some(bundled);
             }
+
+            // The .deb keeps its copy out of /usr/bin, where the ffmpeg
+            // package lives.
+            #[cfg(target_os = "linux")]
+            {
+                let private = exe_folder.join("../lib/meetily-live-plus").join(EXECUTABLE_NAME);
+                if private.is_file() {
+                    debug!("Found the ffmpeg of the package: {:?}", private);
+                    return Some(private);
+                }
+            }
         }
     }
 
