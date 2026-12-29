@@ -1,0 +1,154 @@
+name: Testar instaladores publicados
+
+# Baixa o que está no release, instala em máquinas limpas por cima da versão
+# anterior e confere que o app abre. Não compila nada e não usa segredo.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/teste-instalador.yml']
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  versoes:
+    runs-on: ubuntu-latest
+    outputs:
+      nova: ${{ steps.v.outputs.nova }}
+      anterior: ${{ steps.v.outputs.anterior }}
+    steps:
+      - id: v
+        run: |
+          mapfile -t tags < <(gh release list --limit 2 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
+          echo "nova=${tags[0]}" >> "$GITHUB_OUTPUT"
+          echo "anterior=${tags[1]}" >> "$GITHUB_OUTPUT"
+          echo "Testando ${tags[0]} por cima de ${tags[1]}"
+
+  windows:
+    needs: versoes
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar e conferir
+        shell: bash
+        run: |
+          for tag in "${{ needs.versoes.outputs.anterior }}" "${{ needs.versoes.outputs.nova }}"; do
+            gh release download "$tag" -D "$tag" -p '*windows-x64-setup.exe' -p SHA256SUMS.txt
+            (cd "$tag" && grep 'windows-x64-setup.exe$' SHA256SUMS.txt | tr -d '\r' | sha256sum -c -)
+          done
+      - name: Instalar a anterior, atualizar e abrir
+        shell: pwsh
+        run: |
+          function Instalar($tag) {
+            Start-Process "$tag/Meetily-Live-Plus-windows-x64-setup.exe" -ArgumentList '/S' -Wait
+            $exe = Get-ChildItem "$env:LOCALAPPDATA\Meetily Live Plus" -Filter *.exe |
+              Where-Object Name -NotMatch 'uninstall|ffmpeg|llama' | Select-Object -First 1
+            if (-not $exe) { throw "não achei o executável depois de instalar $tag" }
+            $versao = $exe.VersionInfo.ProductVersion
+            if ("v$versao" -ne $tag) { throw "instalou $versao, esperava $tag" }
+            return $exe.FullName
+          }
+          function Abrir($exe, $foto) {
+            $p = Start-Process $exe -PassThru
+            Start-Sleep 40
+            if ($p.HasExited) { throw "o app fechou sozinho (código $($p.ExitCode))" }
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $tela = [System.Windows.Forms.SystemInformation]::VirtualScreen
+            $img = New-Object System.Drawing.Bitmap $tela.Width, $tela.Height
+            [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($tela.Location, [System.Drawing.Point]::Empty, $tela.Size)
+            $img.Save("$PWD\$foto")
+            Stop-Process -Id $p.Id -Force
+            Start-Sleep 5
+          }
+          Abrir (Instalar "${{ needs.versoes.outputs.anterior }}") anterior.png
+          $banco = "$env:APPDATA\com.techfernandes.meetilylive\meeting_minutes.sqlite"
+          if (-not (Test-Path $banco)) { throw "a versão anterior não criou o banco" }
+          Abrir (Instalar "${{ needs.versoes.outputs.nova }}") nova.png
+          if (-not (Test-Path $banco)) { throw "o banco sumiu na atualização" }
+          "Windows: atualizou e abriu."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas-windows
+          path: '*.png'
+
+  macos:
+    needs: versoes
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            variante: apple-silicon
+          - runner: macos-15-intel
+            variante: intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Baixar, marcar como vindo da internet, instalar e abrir
+        run: |
+          set -euo pipefail
+          DMG="Meetily-Live-Plus-macos-${{ matrix.variante }}.dmg"
+          gh release download "${{ needs.versoes.outputs.nova }}" -p "$DMG" -p SHA256SUMS.txt
+          grep "$DMG\$" SHA256SUMS.txt | shasum -a 256 -c -
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$DMG"
+          spctl --assess --type open --context context:primary-signature -vv "$DMG"
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg "$DMG"
+          ditto "/tmp/dmg/Meetily Live Plus.app" "/Applications/Meetily Live Plus.app"
+          APP="/Applications/Meetily Live Plus.app"
+          codesign --verify --deep --strict "$APP"
+          spctl --assess --type execute -vv "$APP"
+          xcrun stapler validate "$APP"
+          test "v$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "${{ needs.versoes.outputs.nova }}"
+          # A pergunta "baixado da internet" pede um clique; o Gatekeeper já foi conferido acima.
+          xattr -dr com.apple.quarantine "$APP"
+          open "$APP"
+          sleep 40
+          screencapture -x nova.png || true
+          pgrep -f "Meetily Live Plus.app/Contents/MacOS/" >/dev/null || { echo "o app fechou sozinho"; exit 1; }
+          echo "macOS ${{ matrix.variante }}: instalou e abriu."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas-macos-${{ matrix.variante }}
+          path: '*.png'
+
+  linux:
+    needs: versoes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Baixar, instalar a anterior, atualizar e abrir
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb dbus-x11 imagemagick >/dev/null
+          abrir() {
+            xvfb-run -a -s "-screen 0 1100x700x24" dbus-run-session bash -c '
+              export WEBKIT_DISABLE_COMPOSITING_MODE=1
+              /usr/bin/meetily > app.log 2>&1 & APP=$!
+              sleep 30
+              import -window root "'"$1"'.png" || true
+              kill -0 $APP || exit 1
+              kill $APP'
+          }
+          for tag in "${{ needs.versoes.outputs.anterior }}" "${{ needs.versoes.outputs.nova }}"; do
+            gh release download "$tag" -D "$tag" -p '*linux-amd64.deb' -p SHA256SUMS.txt
+            (cd "$tag" && grep 'linux-amd64.deb$' SHA256SUMS.txt | sha256sum -c -)
+            sudo apt-get install -y -qq "./$tag/Meetily-Live-Plus-linux-amd64.deb" >/dev/null
+            test "v$(dpkg-query -W -f='${Version}' meetily-live-plus)" = "$tag"
+            abrir "$tag"
+            test -f "$HOME/.local/share/com.techfernandes.meetilylive/meeting_minutes.sqlite"
+          done
+          echo "Linux: atualizou e abriu."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telas-linux
+          path: '*.png'
