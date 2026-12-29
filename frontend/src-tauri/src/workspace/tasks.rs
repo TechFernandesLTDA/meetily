@@ -465,10 +465,12 @@ pub fn build_prompt(transcript: &str, summary: Option<&str>, date: NaiveDate, pa
          Regras:\n\
          - \"Você\" na transcrição é o dono do aplicativo. Tarefa dele tem \"tipo\": \"minha\".\n\
          - Quando outra pessoa ficou de fazer ou devolver algo, use \"tipo\": \"deles\" e o nome dela em \"responsavel\", como aparece na conversa.\n\
+         - Quando alguém assume um compromisso em primeira pessoa (\"eu faço\", \"eu vejo\", \"eu mando\", \"deixa comigo\"), o \"responsavel\" é o nome antes dos dois pontos naquela mesma fala.\n\
          - Sem dono claro: \"tipo\": \"indefinida\" e \"responsavel\": null.\n\
-         - \"prazo\" é o prazo como foi dito (ou null). \"data\" é o prazo em AAAA-MM-DD quando dá para calcular (ou null).\n\
+         - \"prazo\" é o prazo como foi dito (ou null). Se o prazo mudou na conversa, vale o último combinado. \"data\" é o prazo em AAAA-MM-DD quando dá para calcular (ou null).\n\
+         - Se pessoas diferentes assumiram tarefas iguais ou parecidas, mantenha uma tarefa para cada responsável.\n\
          - \"trecho\" é uma citação curta da conversa que sustenta a tarefa (até 15 palavras).\n\
-         - Não invente tarefas. Opinião, ideia solta e assunto discutido não são tarefa. Lista vazia é resposta válida.\n\
+         - Não invente tarefas. Opinião, proposta, ideia solta que ninguém assumiu e assunto discutido não são tarefa. Lista vazia é resposta válida.\n\
          - No máximo {MAX_TASKS} tarefas, cada uma começando por um verbo.\n\
          A reunião foi em {} ({weekday}).\n",
         date.format("%d/%m/%Y")
@@ -801,15 +803,75 @@ async fn generate<R: Runtime>(app: &AppHandle<R>, pool: &SqlitePool, meeting_id:
     })
 }
 
+async fn task_run_origin(pool: &SqlitePool, meeting_id: &str) -> Option<String> {
+    sqlx::query_scalar::<_, String>("SELECT origin FROM task_runs WHERE meeting_id = ?")
+        .bind(meeting_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+}
+
+fn can_apply_autopilot_tasks(existing_origin: Option<&str>) -> bool {
+    matches!(existing_origin, None | Some("empty") | Some("rules"))
+}
+
+async fn apply_autopilot_tasks_if_eligible<R: Runtime>(
+    app: &AppHandle<R>,
+    pool: &SqlitePool,
+    meeting_id: &str,
+) -> Result<bool, String> {
+    let existing = task_run_origin(pool, meeting_id).await;
+    if !can_apply_autopilot_tasks(existing.as_deref()) {
+        return Ok(false);
+    }
+    let Some(meeting) = crate::organize::get_organized_meeting(pool, meeting_id)
+        .await
+        .map_err(db_error)?
+    else {
+        return Ok(false);
+    };
+    let settings = load_settings(pool).await.map_err(db_error)?;
+    let mine = my_names(&settings);
+    let base = crate::organize::local_time(meeting.created).date();
+    let tasks = autopilot_tasks(pool, meeting_id, &mine, base).await;
+    if tasks.is_empty() {
+        return Ok(false);
+    }
+    let added = replace_auto(pool, meeting_id, &tasks, "autopilot").await.map_err(db_error)?;
+    emit(app, EVENT_TASKS, Some(meeting_id));
+    log::info!("Tasks: meeting {} applied {} task(s) from autopilot", meeting_id, added);
+    Ok(true)
+}
+
 /// Depois do resumo: gera as tarefas uma vez por reunião, se a opção estiver ligada.
+/// Se o piloto automático já estiver cuidando das tarefas dessa reunião, evita corrida
+/// com o modelo local e deixa `run_from_autopilot` aplicar o resultado ao final.
 pub(crate) async fn run_automatic<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
     let Ok(pool) = pool_from(app) else { return };
+    if crate::autopilot::handles_tasks(meeting_id) {
+        return;
+    }
     let enabled = load_settings(&pool).await.map(|settings| settings.auto_tasks).unwrap_or(false);
     if !enabled || already_generated(&pool, meeting_id).await {
         return;
     }
     if let Err(error) = generate(app, &pool, meeting_id, false).await {
         log::warn!("Tasks: automatic generation failed for {}: {}", meeting_id, error);
+    }
+}
+
+/// Depois que o piloto automático extrai tarefas: grava na lista reaproveitando
+/// `autopilot_results` quando ainda não houve extração de modelo (substitui `empty`/`rules`).
+pub(crate) async fn run_from_autopilot<R: Runtime>(app: &AppHandle<R>, meeting_id: &str) {
+    let Ok(pool) = pool_from(app) else { return };
+    let enabled = load_settings(&pool).await.map(|settings| settings.auto_tasks).unwrap_or(false);
+    if !enabled {
+        return;
+    }
+    let _guard = GENERATE_LOCK.lock().await;
+    if let Err(error) = apply_autopilot_tasks_if_eligible(app, &pool, meeting_id).await {
+        log::warn!("Tasks: autopilot sync failed for {}: {}", meeting_id, error);
     }
 }
 
@@ -999,6 +1061,46 @@ mod tests {
     fn the_prompt_carries_the_day_and_the_people() {
         let prompt = build_prompt("Ana: oi", Some("Resumo curto"), day(2026, 11, 27), &["Ana".to_string()]);
         assert!(prompt.contains("27/11/2026 (sexta-feira)") && prompt.contains("Participantes: Ana.") && prompt.contains("Resumo curto"));
+        assert!(prompt.contains("primeira pessoa"));
+        assert!(prompt.contains("último combinado"));
+        assert!(prompt.contains("uma tarefa para cada responsável"));
+        assert!(prompt.contains("proposta"));
+    }
+
+    #[test]
+    fn autopilot_tasks_replace_only_empty_or_rules_runs() {
+        assert!(can_apply_autopilot_tasks(None));
+        assert!(can_apply_autopilot_tasks(Some("empty")));
+        assert!(can_apply_autopilot_tasks(Some("rules")));
+        assert!(!can_apply_autopilot_tasks(Some("model")));
+        assert!(!can_apply_autopilot_tasks(Some("partial")));
+        assert!(!can_apply_autopilot_tasks(Some("autopilot")));
+    }
+
+    #[test]
+    fn rules_read_markdown_task_tables() {
+        let summary = "\
+## Decisões
+| Decisão | Motivo |
+| --- | --- |
+| Horário 10:30 | Melhor agenda |
+
+## Próximos passos
+| **Responsável** | Tarefa | Prazo |
+| --- | --- | --- |
+| Ana | Enviar contrato revisado | até sexta |
+| Você | Revisar proposta | amanhã |
+| - | - | - |
+";
+        let tasks = tasks_from_rules(summary, &mine(), day(2026, 11, 23));
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(tasks[0].owner.as_deref(), Some("Ana"));
+        assert_eq!(tasks[0].text, "Enviar contrato revisado");
+        assert_eq!(tasks[0].due_date.as_deref(), Some("2026-11-27"));
+        assert_eq!(tasks[0].direction, DIRECTION_THEIRS);
+        assert_eq!(tasks[1].owner.as_deref(), Some("Você"));
+        assert_eq!(tasks[1].due_date.as_deref(), Some("2026-11-24"));
+        assert_eq!(tasks[1].direction, DIRECTION_MINE);
     }
 
     #[test]

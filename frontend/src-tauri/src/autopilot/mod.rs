@@ -16,4 +16,5 @@ mod service;
 mod store;
 
 pub use model::{AutopilotResult, AutopilotSettings, AutopilotStatus};
+pub(crate) use service::handles_tasks;
 pub use service::schedule;

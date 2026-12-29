@@ -6,23 +6,167 @@ pub struct ActionItem {
     pub deadline: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct TaskTableColumns {
+    who: Option<usize>,
+    what: usize,
+    due: Option<usize>,
+}
+
 pub fn parse_action_items(text: &str) -> Vec<ActionItem> {
     let mut items = Vec::new();
-    for line in text.lines() {
-        let line = line.trim().trim_start_matches(['-', '*', '•']).trim();
+    let mut table_cols: Option<TaskTableColumns> = None;
+    for raw_line in text.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.starts_with('|') && trimmed.contains('|') {
+            if let Some(cells) = split_table_row(trimmed) {
+                if is_separator_row(&cells) {
+                    continue;
+                }
+                if let Some(cols) = parse_task_table_header(&cells) {
+                    table_cols = Some(cols);
+                    continue;
+                }
+                if let Some(cols) = table_cols {
+                    if let Some(item) = parse_table_action(&cells, cols) {
+                        push_unique(&mut items, item);
+                        if items.len() == 12 {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+            }
+            // Non-task markdown tables (decisions, risks, blockers, etc.) should not fall into colon heuristics.
+            table_cols = None;
+            continue;
+        }
+        table_cols = None;
+        let line = trimmed.trim_start_matches(['-', '*', '•']).trim();
         if line.chars().count() < 6 {
             continue;
         }
         let Some(item) = parse_line(line) else { continue };
-        if items.iter().any(|existing: &ActionItem| existing.what == item.what) {
-            continue;
-        }
-        items.push(item);
+        push_unique(&mut items, item);
         if items.len() == 12 {
             break;
         }
     }
     items
+}
+
+fn push_unique(items: &mut Vec<ActionItem>, item: ActionItem) {
+    let exists = items.iter().any(|existing| {
+        existing.who.eq_ignore_ascii_case(&item.who) && existing.what.eq_ignore_ascii_case(&item.what)
+    });
+    if !exists {
+        items.push(item);
+    }
+}
+
+fn clean_cell(cell: &str) -> String {
+    cell.trim()
+        .trim_matches(['*', '_', '`'])
+        .trim()
+        .to_string()
+}
+
+fn split_table_row(line: &str) -> Option<Vec<String>> {
+    let inner = line.strip_prefix('|')?.trim_end();
+    let inner = inner.strip_suffix('|').unwrap_or(inner);
+    let cells: Vec<String> = inner.split('|').map(clean_cell).collect();
+    (cells.len() >= 2).then_some(cells)
+}
+
+fn is_separator_row(cells: &[String]) -> bool {
+    !cells.is_empty()
+        && cells
+            .iter()
+            .all(|cell| cell.chars().all(|c| matches!(c, '-' | ':' | ' ')))
+        && cells.iter().any(|cell| cell.contains('-'))
+}
+
+fn parse_task_table_header(cells: &[String]) -> Option<TaskTableColumns> {
+    let mut who = None;
+    let mut what = None;
+    let mut due = None;
+    for (index, cell) in cells.iter().enumerate() {
+        let key = crate::organize::fold(cell);
+        let key = key.trim();
+        if who.is_none()
+            && matches!(key, "responsavel" | "owner" | "dono" | "assignee" | "quem")
+        {
+            who = Some(index);
+        } else if what.is_none()
+            && matches!(
+                key,
+                "tarefa"
+                    | "task"
+                    | "action"
+                    | "acao"
+                    | "acoes"
+                    | "actions"
+                    | "deliverable"
+                    | "entregavel"
+                    | "compromisso"
+                    | "item de acao"
+                    | "action item"
+            )
+        {
+            what = Some(index);
+        } else if due.is_none()
+            && matches!(
+                key,
+                "prazo" | "due" | "due date" | "data" | "vencimento" | "eta" | "deadline"
+            )
+        {
+            due = Some(index);
+        }
+    }
+    let what = what?;
+    (who.is_some() || due.is_some()).then_some(TaskTableColumns { who, what, due })
+}
+
+fn is_placeholder(value: &str) -> bool {
+    let folded = crate::organize::fold(value);
+    matches!(
+        folded.trim(),
+        "" | "-" | "—" | "n/a" | "na" | "nenhum" | "nenhuma" | "none" | "tbd" | "a definir" | "sem prazo"
+    )
+}
+
+fn parse_table_action(cells: &[String], cols: TaskTableColumns) -> Option<ActionItem> {
+    let raw_what = cells.get(cols.what)?.trim();
+    if is_placeholder(raw_what) {
+        return None;
+    }
+    let who = cols
+        .who
+        .and_then(|idx| cells.get(idx))
+        .map(String::as_str)
+        .filter(|value| !is_placeholder(value))
+        .unwrap_or("A definir")
+        .to_string();
+    let deadline = cols
+        .due
+        .and_then(|idx| cells.get(idx))
+        .map(String::as_str)
+        .filter(|value| !is_placeholder(value))
+        .map(|value| {
+            let trimmed = value.trim();
+            let stripped = trimmed
+                .strip_prefix("até ")
+                .or_else(|| trimmed.strip_prefix("Até "))
+                .or_else(|| trimmed.strip_prefix("ate "))
+                .or_else(|| trimmed.strip_prefix("Ate "))
+                .unwrap_or(trimmed);
+            stripped.trim().chars().take(40).collect()
+        });
+    Some(ActionItem {
+        who,
+        what: raw_what.chars().take(160).collect(),
+        deadline,
+    })
 }
 
 fn parse_line(line: &str) -> Option<ActionItem> {
@@ -120,6 +264,28 @@ mod tests {
         assert_eq!(items[0].deadline.as_deref(), Some("sexta"));
         assert_eq!(items[1].who, "João");
         assert_eq!(items[1].deadline.as_deref(), Some("20/11"));
+    }
+
+    #[test]
+    fn parses_markdown_task_tables_and_ignores_other_tables() {
+        let text = "\
+| Decisão | Horário |
+| --- | --- |
+| Revisar plano | 10:30 |
+
+| **Deliverable** | **Owner** | **Due Date** |
+| --- | --- | --- |
+| Enviar proposta | Ana | até 20/11 |
+| Enviar proposta | Bruno | sem prazo |
+| - | - | - |
+";
+        let items = parse_action_items(text);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].who, "Ana");
+        assert_eq!(items[0].what, "Enviar proposta");
+        assert_eq!(items[0].deadline.as_deref(), Some("20/11"));
+        assert_eq!(items[1].who, "Bruno");
+        assert_eq!(items[1].deadline, None);
     }
 
     #[test]
