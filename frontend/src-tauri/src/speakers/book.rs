@@ -184,7 +184,6 @@ pub struct SpeakerBook {
     next_person: u32,
     last_mic: Option<String>,
     last_system: Option<String>,
-    mic_clusters: u32,
 }
 
 impl SpeakerBook {
@@ -248,13 +247,13 @@ impl SpeakerBook {
 
         let index = self.clusters.len();
         let key = format!("{}:{index}", channel.key_prefix());
-        let default_label = if channel == Channel::Mic && self.mic_clusters == 0 {
-            self.mic_clusters += 1;
+        // Every voice on the microphone is the person at this computer until someone names
+        // it, as the saved meeting already shows (`display_speaker`). The first group is often
+        // a short sound, and numbering the rest labelled the user "Pessoa 2" while recording.
+        // The keys stay apart, so a second person in the room can still be named.
+        let default_label = if channel == Channel::Mic {
             "Você".to_string()
         } else {
-            if channel == Channel::Mic {
-                self.mic_clusters += 1;
-            }
             self.next_person += 1;
             format!("Pessoa {}", self.next_person)
         };
@@ -352,14 +351,21 @@ mod tests {
     }
 
     #[test]
-    fn the_first_microphone_voice_is_you_and_a_second_voice_is_numbered() {
+    fn every_microphone_voice_is_you_until_named_and_remote_voices_are_numbered() {
         let _lock = LOCK.lock().unwrap();
         clear_aliases();
         let mut book = SpeakerBook::default();
         let you = book.assign(Channel::Mic, &tone(150.0, 1.0, 16_000), 16_000).unwrap();
         let other = book.assign(Channel::Mic, &tone(1800.0, 4.0, 16_000), 16_000).unwrap();
         assert_eq!(you.label, "Você");
-        assert_eq!(other.label, "Pessoa 1");
+        assert_eq!(other.label, "Você");
+        assert_ne!(you.key, other.key);
+        rename(other.key.clone(), "Bia".to_string());
+        let again = book.assign(Channel::Mic, &tone(1800.0, 4.0, 16_000), 16_000).unwrap();
+        assert_eq!(again.label, "Bia");
+        let remote = book.assign(Channel::System, &tone(900.0, 4.0, 16_000), 16_000).unwrap();
+        assert_eq!(remote.label, "Pessoa 1");
+        rename(other.key, String::new());
     }
 
     #[test]
