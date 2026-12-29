@@ -41,6 +41,9 @@ pub enum StreamBackend {
         worker_error: Arc<std::sync::Mutex<Option<String>>>,
         task: Option<tokio::task::JoinHandle<()>>,
     },
+    /// Arquivo no lugar do aparelho, só no teste de gravação.
+    #[cfg(feature = "teste-gravacao")]
+    File(tokio::task::JoinHandle<()>),
 }
 
 #[cfg(target_os = "linux")]
@@ -73,6 +76,17 @@ impl AudioStream {
         device_type: DeviceType,
         recording_sender: Option<mpsc::UnboundedSender<super::recording_state::AudioChunk>>,
     ) -> Result<Self> {
+        #[cfg(feature = "teste-gravacao")]
+        if super::test_source::active() {
+            let task = super::test_source::spawn(device.clone(), state, device_type, recording_sender)?;
+            return Ok(Self {
+                device,
+                backend: StreamBackend::File(task),
+                #[cfg(target_os = "linux")]
+                delivery: None,
+            });
+        }
+
         // Get current backend from global config
         let backend_type = get_current_backend();
         Self::create_with_backend(device, state, device_type, recording_sender, backend_type).await
@@ -635,6 +649,8 @@ impl AudioStream {
         info!("Stopping audio stream for device: {}", self.device.name);
 
         match self.backend {
+            #[cfg(feature = "teste-gravacao")]
+            StreamBackend::File(task) => task.abort(),
             StreamBackend::Cpal(stream) => {
                 // CRITICAL: Pause the stream first to stop callbacks immediately
                 // This ensures closures stop executing before we drop the stream,
@@ -860,6 +876,8 @@ impl AudioStreamManager {
         stream.as_ref().map(|stream| match &stream.backend {
             StreamBackend::Pulse { .. } => LinuxStreamKind::Pulse,
             StreamBackend::Cpal(_) => LinuxStreamKind::Cpal,
+            #[cfg(feature = "teste-gravacao")]
+            StreamBackend::File(_) => LinuxStreamKind::Cpal,
         })
     }
 

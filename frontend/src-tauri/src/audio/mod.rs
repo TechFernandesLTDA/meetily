@@ -19,6 +19,7 @@ pub mod device_detection;
 pub mod recording_state;
 pub mod pipeline;
 pub mod stream;
+pub mod test_source;
 pub mod recording_manager;
 pub mod recording_commands;
 pub mod recording_preferences;
