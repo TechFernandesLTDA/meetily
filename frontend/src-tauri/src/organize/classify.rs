@@ -500,6 +500,19 @@ fn frequent_words(text: &str, exclude: &[String], take: usize) -> Vec<String> {
     chosen.into_iter().map(|(_, spelling)| spelling).collect()
 }
 
+/// The label written before a line ("Pessoa 1: ", "Ana: ") is not something
+/// that was said.
+fn without_speaker_labels(transcript: &str) -> String {
+    transcript
+        .lines()
+        .map(|line| match line.split_once(": ") {
+            Some((label, said)) if label.split_whitespace().count() <= 4 => said,
+            _ => line,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn first_summary_heading(summary: &str) -> Option<String> {
     summary
         .lines()
@@ -526,9 +539,10 @@ pub fn heuristic_classification(transcript: &str, summary: Option<&str>, rules: 
         .as_deref()
         .map(|name| fold(name).split_whitespace().map(str::to_string).collect())
         .unwrap_or_default();
+    let excerpt = build_excerpt(&without_speaker_labels(transcript));
     let source = match summary.map(str::trim).filter(|value| !value.is_empty()) {
-        Some(summary) => format!("{}\n{}", summary, build_excerpt(transcript)),
-        None => build_excerpt(transcript),
+        Some(summary) => format!("{}\n{}", summary, excerpt),
+        None => excerpt,
     };
     let words = frequent_words(&source, &exclude, 3);
     let subject = normalize_subject(&join_words(&words))
@@ -830,6 +844,15 @@ Participantes: o banco da Cedro precisa do backup antes.";
         assert_eq!(result.category, "Outros");
         assert_eq!(result.tags, vec!["migração", "banco", "backup"]);
         assert_eq!(result.project, None);
+    }
+
+    #[test]
+    fn heuristic_ignores_speaker_labels() {
+        let transcript = "Pessoa 1: o lançamento do site novo\nVocê: publicar o site\nPessoa 1: publicar na sexta";
+        let (clients, categories) = (Vec::new(), categories());
+        let rules = Rules { evidence: transcript, known_clients: &clients, categories: &categories };
+        let subject = heuristic_classification(transcript, None, &rules).subject.to_lowercase();
+        assert!(subject.contains("site") && !subject.contains("pessoa"), "{subject}");
     }
 
     #[test]
