@@ -167,6 +167,7 @@ Documentação:
 
 | Versão | Data | Destaque |
 |---|---|---|
+| [1.9.3](docs/releases/1.9.3.md) | 29/12/2026 | Atualização não corta reunião, hora de início na lista e menos vozes fantasmas |
 | [1.9.2](docs/releases/1.9.2.md) | 29/12/2026 | Refinamentos de interface e privacidade, e instalação do `.deb` em quem já tem o `ffmpeg` |
 | [1.9.1](docs/releases/1.9.1.md) | 28/12/2026 | Idioma dos trechos curtos, tarefas e e-mail de follow-up |
 | [1.9.0](docs/releases/1.9.0.md) | 28/12/2026 | Tarefas, prazos e e-mail mais certos com a IA do próprio app, segunda escuta, chaves no cofre do sistema e identidade nova |
