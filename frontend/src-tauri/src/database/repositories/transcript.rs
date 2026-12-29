@@ -1,10 +1,19 @@
 use std::collections::HashMap;
 
 use crate::api::{TranscriptSearchResult, TranscriptSegment};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use sqlx::{Connection, Error as SqlxError, Row, SqlitePool};
 use log::{error, info};
 use uuid::Uuid;
+
+/// When the recording started, as written in its folder. The meeting is only
+/// saved after it ends, so the save time would be late by its whole length.
+fn recording_start(folder: &str) -> Option<DateTime<Utc>> {
+    let text = std::fs::read_to_string(std::path::Path::new(folder).join("metadata.json")).ok()?;
+    let metadata: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let start = DateTime::parse_from_rfc3339(metadata.get("created_at")?.as_str()?).ok()?;
+    Some(start.with_timezone(&Utc))
+}
 
 pub struct TranscriptsRepository;
 
@@ -33,6 +42,7 @@ impl TranscriptsRepository {
         let mut transaction = conn.begin().await?;
 
         let now = Utc::now();
+        let started = folder_path.as_deref().and_then(recording_start).unwrap_or(now);
 
         // 1. Create the new meeting
         let result = sqlx::query(
@@ -40,7 +50,7 @@ impl TranscriptsRepository {
         )
         .bind(&meeting_id)
         .bind(meeting_title)
-        .bind(now)
+        .bind(started)
         .bind(now)
         .bind(&folder_path)
         .execute(&mut *transaction)
@@ -291,6 +301,17 @@ pub fn is_default_speaker_label(label: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_meeting_is_dated_from_the_start_of_its_recording() {
+        let folder = std::env::temp_dir().join(format!("meetily-inicio-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.to_str().unwrap();
+        assert!(super::recording_start(path).is_none());
+        std::fs::write(folder.join("metadata.json"), r#"{"created_at":"2026-12-29T09:39:00-03:00"}"#).unwrap();
+        assert_eq!(super::recording_start(path).unwrap().to_rfc3339(), "2026-12-29T12:39:00+00:00");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     use super::{is_default_speaker_label, is_mic_key, TranscriptsRepository};
     use std::collections::HashMap;
 

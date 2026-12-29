@@ -1,5 +1,5 @@
 import { errorText } from '@/lib/errorText';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Download, X, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import {
   Dialog,
@@ -14,6 +14,17 @@ import { updateService, UpdateInfo, UpdateProgress } from '@/services/updateServ
 import { check, Update } from '@tauri-apps/plugin-updater';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { toast } from 'sonner';
+import { invoke } from '@tauri-apps/api/core';
+import { RecordingStatus, useRecordingState } from '@/contexts/RecordingStateContext';
+
+/** Do começo da gravação até a reunião salva: reiniciar aqui perde a reunião. */
+const MEETING_IN_PROGRESS = [
+  RecordingStatus.STARTING,
+  RecordingStatus.RECORDING,
+  RecordingStatus.STOPPING,
+  RecordingStatus.PROCESSING_TRANSCRIPTS,
+  RecordingStatus.SAVING,
+];
 
 interface UpdateDialogProps {
   open: boolean;
@@ -26,6 +37,13 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
   const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [update, setUpdate] = useState<Update | null>(null);
+
+  // Lido depois do download, quando o valor do clique já pode ter mudado.
+  const recording = useRecordingState();
+  const statusRef = useRef(recording.status);
+  statusRef.current = recording.status;
+  const meetingInProgress = async () =>
+    MEETING_IN_PROGRESS.includes(statusRef.current) || (await invoke<boolean>('is_recording'));
 
   useEffect(() => {
     if (open && updateInfo?.available) {
@@ -55,6 +73,13 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
   }, [open, updateInfo]);
 
   const handleDownloadAndInstall = async () => {
+    if (await meetingInProgress()) {
+      toast.info('Há uma reunião em andamento', {
+        description: 'Atualize depois que ela for salva.',
+      });
+      return;
+    }
+
     // Get update object if not already available
     let updateToUse: Update | null = update;
     if (!updateToUse) {
@@ -87,7 +112,7 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
       let contentLength = 0;
 
       // Use the official Tauri updater API with progress callbacks
-      await updateToUse.downloadAndInstall((event) => {
+      await updateToUse.download((event) => {
         switch (event.event) {
           case 'Started':
             contentLength = event.data.contentLength || 0;
@@ -122,6 +147,15 @@ export function UpdateDialog({ open, onOpenChange, updateInfo }: UpdateDialogPro
             break;
         }
       });
+
+      // Uma gravação pode ter começado durante o download (a automática, por
+      // exemplo). Instalar reinicia o app e a cortaria.
+      if (await meetingInProgress()) {
+        setError('Uma reunião começou, então nada foi instalado. Atualize depois que ela for salva.');
+        setIsDownloading(false);
+        return;
+      }
+      await updateToUse.install();
 
       console.log('[UpdateDialog] Update installed successfully');
       toast.success('Atualização instalada. O app será reiniciado…');
