@@ -1320,6 +1320,170 @@ pub async fn is_recording() -> bool {
     IS_RECORDING.load(Ordering::SeqCst)
 }
 
+/// Sync check used by `RunEvent::ExitRequested` without blocking the main thread.
+pub fn is_recording_or_stopping_sync() -> bool {
+    IS_RECORDING.load(Ordering::SeqCst) || IS_RECORDING_STOPPING.load(Ordering::SeqCst)
+}
+
+fn to_api_transcript_segments(
+    segments: &[crate::audio::recording_saver::TranscriptSegment],
+) -> Vec<crate::api::TranscriptSegment> {
+    segments
+        .iter()
+        .map(|s| crate::api::TranscriptSegment {
+            id: s.id.clone(),
+            text: s.text.clone(),
+            timestamp: s.display_time.clone(),
+            audio_start_time: Some(s.audio_start_time),
+            audio_end_time: Some(s.audio_end_time),
+            duration: Some(s.duration),
+            speaker: s.speaker.clone(),
+            speaker_key: s.speaker_key.clone(),
+        })
+        .collect()
+}
+
+/// Gracefully finalizes any in-flight recording before the app exits so the
+/// final buffered seconds are flushed, `metadata.json` leaves `"recording"`,
+/// and the meeting is saved to SQLite without depending on the webview.
+pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
+    let admission = {
+        let mut manager = RECORDING_MANAGER.lock_or_recover();
+        take_for_stop(
+            &mut manager,
+            &IS_RECORDING_STOPPING,
+            IS_RECORDING.load(Ordering::SeqCst),
+            |_| true,
+        )
+    };
+
+    let (mut manager, _stopping_guard) = match admission {
+        Ok(Ok((manager, guard))) => {
+            #[cfg(target_os = "linux")]
+            {
+                START_GENERATION.fetch_add(1, Ordering::SeqCst);
+                if let Some(cancel) = START_CANCEL.lock_or_recover().as_ref() {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+                manager.request_capture_finish();
+            }
+            (manager, guard)
+        }
+        Ok(Err(StopOutcome::AlreadyStopping)) => {
+            info!("App exit waiting for ongoing stop_recording to finish...");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while IS_RECORDING_STOPPING.load(Ordering::SeqCst)
+                && std::time::Instant::now() < deadline
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            crate::recording_marker::clear(app);
+            return;
+        }
+        Ok(Err(StopOutcome::NotActive | StopOutcome::Stopped)) => {
+            crate::recording_marker::clear(app);
+            return;
+        }
+        Err(e) => {
+            error!("App exit could not take active recording manager: {}", e);
+            crate::recording_marker::clear(app);
+            return;
+        }
+    };
+
+    info!("App exit: stopping active recording and saving final audio...");
+    if let Err(e) = manager.stop_streams_and_force_flush().await {
+        warn!("App exit: failed to cleanly stop audio streams: {}", e);
+    }
+
+    // Remove the live listener (which writes into RECORDING_MANAGER, now taken) and
+    // collect any tail transcript updates emitted while draining the transcription worker.
+    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let tail_listener = {
+        use tauri::Listener;
+        if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock_or_recover().take() {
+            app.unlisten(listener_id);
+        }
+        let collected = tail_segments.clone();
+        app.listen("transcript-update", move |event: tauri::Event| {
+            if let Ok(update) = serde_json::from_str::<TranscriptUpdate>(event.payload()) {
+                collected.lock_or_recover().push(
+                    crate::audio::recording_saver::TranscriptSegment {
+                        id: format!("seg_{}", update.sequence_id),
+                        text: update.text,
+                        audio_start_time: update.audio_start_time,
+                        audio_end_time: update.audio_end_time,
+                        duration: update.duration,
+                        display_time: update.timestamp,
+                        confidence: update.confidence,
+                        sequence_id: update.sequence_id,
+                        speaker: update.speaker_label,
+                        speaker_key: update.speaker_key,
+                    },
+                );
+            }
+        })
+    };
+
+    crate::live_assist::on_recording_stopped(app);
+    crate::live_assist::switch_off_for_next_meeting(app);
+
+    let transcription_task = TRANSCRIPTION_TASK.lock_or_recover().take();
+    if let Some(task_handle) = transcription_task {
+        match tokio::time::timeout(std::time::Duration::from_secs(15), task_handle).await {
+            Ok(Ok(())) => info!("App exit: transcription worker drained"),
+            Ok(Err(e)) => warn!("App exit: transcription worker ended with error: {:?}", e),
+            Err(_) => warn!("App exit: transcription drain timed out after 15s; saving available data"),
+        }
+    }
+
+    {
+        use tauri::Listener;
+        app.unlisten(tail_listener);
+    }
+    for segment in tail_segments.lock_or_recover().drain(..) {
+        manager.add_transcript_segment(segment);
+    }
+
+    let meeting_folder = manager.get_meeting_folder();
+    let meeting_name = manager.get_meeting_name();
+    let segments = manager.get_transcript_segments();
+
+    match tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        manager.save_recording_only(app),
+    )
+    .await
+    {
+        Ok(Ok(())) => info!("App exit: recording files finalized"),
+        Ok(Err(e)) => warn!("App exit: failed to finalize recording files: {}", e),
+        Err(_) => warn!("App exit: timed out finalizing recording files after 60s"),
+    }
+
+    if let Some(app_state) = app.try_state::<crate::state::AppState>() {
+        if !segments.is_empty() || meeting_folder.is_some() {
+            let api_segments = to_api_transcript_segments(&segments);
+            let title = meeting_name.unwrap_or_else(|| "Nova reunião".to_string());
+            let folder = meeting_folder.map(|p| p.to_string_lossy().to_string());
+            if let Err(e) = crate::database::repositories::transcript::TranscriptsRepository::save_transcript(
+                app_state.db_manager.pool(),
+                &title,
+                &api_segments,
+                folder,
+            )
+            .await
+            {
+                warn!("App exit: failed to persist meeting to SQLite: {}", e);
+            }
+        }
+    }
+
+    IS_RECORDING.store(false, Ordering::SeqCst);
+    crate::recording_marker::clear(app);
+    info!("App exit: active recording cleanup complete");
+}
+
 /// Get recording statistics
 pub async fn get_transcription_status() -> TranscriptionStatus {
     TranscriptionStatus {
