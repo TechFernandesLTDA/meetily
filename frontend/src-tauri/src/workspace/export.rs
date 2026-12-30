@@ -139,14 +139,26 @@ pub fn markdown_to_plain(markdown: &str) -> String {
             text = text.replace(mark, "");
         }
         // [texto](link) → texto (link)
-        while let (Some(open), Some(mid)) = (text.find('['), text.find("](")) {
-            let Some(close) = text[mid..].find(')') else { break };
-            if open > mid {
-                break;
+        let mut search_from = 0;
+        while let Some(rel_mid) = text[search_from..].find("](") {
+            let mid = search_from + rel_mid;
+            let Some(rel_close) = text[mid + 2..].find(')') else { break };
+            let close = mid + 2 + rel_close;
+            let Some(rel_open) = text[search_from..mid].rfind('[') else {
+                search_from = mid + 2;
+                continue;
+            };
+            let open = search_from + rel_open;
+            if text[open + 1..mid].contains(']') {
+                search_from = mid + 2;
+                continue;
             }
             let label = text[open + 1..mid].to_string();
-            let link = text[mid + 2..mid + close].to_string();
-            text.replace_range(open..mid + close + 1, &format!("{label} ({link})"));
+            let link = text[mid + 2..close].to_string();
+            let replacement = format!("{label} ({link})");
+            let new_end = open + replacement.len();
+            text.replace_range(open..close + 1, &replacement);
+            search_from = new_end;
         }
         if is_heading && !out.is_empty() && !out.ends_with("\n\n") {
             out.push('\n');
@@ -814,5 +826,21 @@ mod tests {
         let missing = WorkspaceSettings { obsidian_vault: vault.join("nao-existe").to_string_lossy().to_string(), ..WorkspaceSettings::default() };
         assert!(write_note(&pool, &missing, "m1").await.is_err());
         let _ = std::fs::remove_dir_all(&vault);
+    }
+
+    #[test]
+    fn markdown_to_plain_keeps_brackets_and_converts_only_real_links() {
+        let input = "[INFO] veja [guia](https://example.com) e [doc](https://example.org/d).\n\
+                     [[nota]] [sem link] e [outro](https://example.net).\n\
+                     ](solto) [aberto](https://example.com/sem-fechar\n\
+                     [a](https://example.com/x[y) ](z)";
+        let plain = markdown_to_plain(input);
+        assert_eq!(
+            plain,
+            "[INFO] veja guia (https://example.com) e doc (https://example.org/d).\n\
+             [[nota]] [sem link] e outro (https://example.net).\n\
+             ](solto) [aberto](https://example.com/sem-fechar\n\
+             a (https://example.com/x[y) ](z)"
+        );
     }
 }
