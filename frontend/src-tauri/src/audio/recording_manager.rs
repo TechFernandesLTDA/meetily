@@ -324,13 +324,9 @@ impl RecordingManager {
             monitor.stop_monitoring().await;
         }
 
-        // Stop recording state first - this clears device references
-        #[cfg(not(target_os = "linux"))]
-        self.state.stop_recording();
-
-        // Stop audio streams immediately
+        // Stop audio streams first so any buffered non-48kHz resampler tail can still
+        // reach the pipeline channel before `stop_recording()` closes it.
         let stream_result = self.stream_manager.stop_streams().await;
-        #[cfg(target_os = "linux")]
         self.state.stop_recording();
         if let Err(ref e) = stream_result {
             error!("Error stopping audio streams: {}", e);

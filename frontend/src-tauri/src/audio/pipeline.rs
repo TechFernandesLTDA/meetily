@@ -660,6 +660,7 @@ impl AudioCapture {
 
             // Use persistent resampler with buffering to handle variable chunk sizes
             let mut resampled_output = Vec::new();
+            let mut fallback_input: Option<Vec<f32>> = None;
             let mut used_persistent_resampler = false;
 
             if let Ok(mut buffer_lock) = self.resampler_input_buffer.lock() {
@@ -690,10 +691,11 @@ impl AudioCapture {
                                 }
                                 Err(e) => {
                                     warn!("⚠️ Persistent resampler processing failed: {}", e);
+                                    // Preserve the unconsumed buffered audio for the fallback
+                                    // instead of dropping a full chunk and resampling only the latest slice.
                                     used_persistent_resampler = false;
-                                    // The failed chunk is dropped, as before, so a
-                                    // persistent error cannot grow the buffer.
-                                    consumed += chunk_size;
+                                    fallback_input = Some(buffer_lock.drain(consumed..).collect());
+                                    consumed = 0;
                                     break;
                                 }
                             }
@@ -702,6 +704,8 @@ impl AudioCapture {
                             buffer_lock.drain(..consumed);
                         }
                         // Remaining samples in buffer will be processed in next iteration
+                    } else {
+                        fallback_input = Some(std::mem::take(&mut *buffer_lock));
                     }
                 }
             }
@@ -711,10 +715,18 @@ impl AudioCapture {
             // and will be processed in next iteration with proper resampling
             let has_resampled_output = !resampled_output.is_empty();
 
-            if has_resampled_output {
+            if let Some(input) = fallback_input {
+                // Keep any chunks already produced by the persistent resampler before the failure.
+                let mut combined = resampled_output;
+                combined.extend(super::audio_processing::resample_audio(
+                    &input,
+                    self.sample_rate,
+                    TARGET_SAMPLE_RATE,
+                ));
+                mono_data = combined;
+            } else if has_resampled_output {
                 mono_data = resampled_output;
             } else if !used_persistent_resampler {
-                // Only fallback if persistent resampler is not available at all
                 mono_data = super::audio_processing::resample_audio(
                     &mono_data,
                     self.sample_rate,
@@ -910,6 +922,80 @@ impl AudioCapture {
         }
     }
 
+    /// Flushes any trailing samples retained in `resampler_input_buffer` when a
+    /// non-48 kHz capture ends so the final spoken syllable is not discarded.
+    pub fn flush_resampler(&self) {
+        if !self.needs_resampling {
+            return;
+        }
+        let trailing = {
+            let Ok(mut buffer_lock) = self.resampler_input_buffer.lock() else {
+                return;
+            };
+            if buffer_lock.is_empty() {
+                return;
+            }
+            std::mem::take(&mut *buffer_lock)
+        };
+        let real_frames = trailing.len();
+        const TARGET_SAMPLE_RATE: u32 = 48000;
+        let expected_out = ((real_frames as f64 * TARGET_SAMPLE_RATE as f64)
+            / self.sample_rate.max(1) as f64)
+            .round() as usize;
+
+        let mut flushed = if let Ok(mut resampler_lock) = self.resampler.lock() {
+            if let Some(ref mut resampler) = *resampler_lock {
+                let mut padded = trailing;
+                padded.resize(self.resampler_chunk_size, 0.0);
+                let waves_in = [&padded[..]];
+                match resampler.process(&waves_in, None) {
+                    Ok(mut waves_out) => waves_out.pop().unwrap_or_default(),
+                    Err(_) => super::audio_processing::resample_audio(
+                        &padded[..real_frames],
+                        self.sample_rate,
+                        TARGET_SAMPLE_RATE,
+                    ),
+                }
+            } else {
+                super::audio_processing::resample_audio(
+                    &trailing,
+                    self.sample_rate,
+                    TARGET_SAMPLE_RATE,
+                )
+            }
+        } else {
+            return;
+        };
+
+        flushed.truncate(expected_out);
+        if flushed.is_empty() {
+            return;
+        }
+
+        if matches!(self.device_type, DeviceType::Microphone) {
+            if let Ok(mut hpf_lock) = self.high_pass_filter.lock() {
+                if let Some(ref mut filter) = *hpf_lock {
+                    filter.process_in_place(&mut flushed);
+                }
+            }
+            if let Ok(mut normalizer_lock) = self.normalizer.lock() {
+                if let Some(ref mut normalizer) = *normalizer_lock {
+                    flushed = normalizer.normalize_loudness(&flushed);
+                }
+            }
+        }
+
+        let chunk_id = self.chunk_counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let timestamp = self.state.get_recording_duration().unwrap_or(0.0);
+        let _ = self.state.send_audio_chunk(AudioChunk {
+            data: flushed,
+            sample_rate: TARGET_SAMPLE_RATE,
+            timestamp,
+            chunk_id,
+            device_type: self.device_type,
+        });
+    }
+
     /// Handle stream errors with enhanced disconnect detection
     pub fn handle_stream_error(&self, error: cpal::StreamError) {
         error!("Audio stream error for {}: {}", self.device.name, error);
@@ -938,6 +1024,56 @@ impl AudioCapture {
         };
 
         self.state.report_error(audio_error);
+    }
+}
+
+#[cfg(test)]
+mod resampling_tests {
+    use super::*;
+
+    #[test]
+    fn non_48khz_microphones_preserve_signal_and_flush_trailing_samples() {
+        for (rate, chunk_ms) in [(16_000u32, 20usize), (22_050, 20), (24_000, 20), (44_100, 20)] {
+            let state = RecordingState::new();
+            state.start_recording().unwrap();
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            state.set_audio_sender(tx);
+            let device = Arc::new(AudioDevice::new(
+                "Mic".into(),
+                super::super::devices::DeviceType::Input,
+            ));
+            let capture = AudioCapture::new(device, state.clone(), rate, 1, DeviceType::Microphone, None);
+
+            // 1.5s sine wave (not an exact multiple of 512 for every rate).
+            let total_in = (rate as f32 * 1.5) as usize;
+            let chunk_len = ((rate as usize * chunk_ms) / 1000).max(1);
+            let input: Vec<f32> = (0..total_in)
+                .map(|i| 0.3 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin())
+                .collect();
+            for chunk in input.chunks(chunk_len) {
+                capture.process_audio_data(chunk);
+            }
+            capture.flush_resampler();
+
+            let mut out = Vec::new();
+            while let Ok(chunk) = rx.try_recv() {
+                assert_eq!(chunk.sample_rate, 48_000);
+                out.extend_from_slice(&chunk.data);
+            }
+            let out_secs = out.len() as f64 / 48_000.0;
+            // After flushing the tail buffer, only the sinc filter group delay (~10-20ms) remains.
+            assert!(
+                (1.47..=1.52).contains(&out_secs),
+                "rate {rate} produced {out_secs:.4}s for 1.5s input"
+            );
+            let mid = &out[out.len() / 4..(out.len() * 3) / 4];
+            let crossings = mid.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+            let est_freq = crossings as f64 * 48_000.0 / mid.len().max(1) as f64;
+            assert!(
+                (est_freq - 440.0).abs() < 5.0,
+                "rate {rate} frequency shifted to {est_freq:.1}Hz"
+            );
+        }
     }
 }
 
