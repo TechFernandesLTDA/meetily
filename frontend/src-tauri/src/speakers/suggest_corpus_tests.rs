@@ -522,6 +522,159 @@ fn build_corpus() -> Vec<Case> {
             glossary: vec![],
             expected: vec![],
         },
+        // --- 45..63: Armadilhas apontadas na validação do PR #89 ---
+        Case {
+            id: "claude_mano",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Mano, você viu o relatório novo?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_menino",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Menino, como você conseguiu isso?"),
+                t("system:2", "Pessoa 2", "Foi rápido."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_moco",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Bom dia, Moço. Tudo bem?"),
+                t("system:2", "Pessoa 2", "Tudo ótimo."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_coronel",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Passo a palavra para o Coronel."),
+                t("system:2", "Pessoa 2", "Certo, vou falar."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_fim",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Fim, como ficou a última parte?"),
+                t("system:2", "Pessoa 2", "Ficou pronta."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_felicidade",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Felicidade, como é que se mede?"),
+                t("system:2", "Pessoa 2", "Boa pergunta."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_mulher",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Mulher, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi agora."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_homem",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Homem, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Ainda não."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_cidade",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Cidade, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_portal",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Portal, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_campanha",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Campanha, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_alegre",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Alegre, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_feliz",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Feliz, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_ali",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Ali, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_firme",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Firme, você viu isso hoje?"),
+                t("system:2", "Pessoa 2", "Vi sim."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_aqui_e_dashboard",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Aqui é o Dashboard da equipe, como vocês veem."),
+                t("system:2", "Pessoa 2", "Beleza."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_aqui_e_teams",
+            turns: vec![
+                t("system:1", "Pessoa 1", "E aqui é o Teams que travou de novo."),
+                t("system:2", "Pessoa 2", "Complicado."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_aqui_e_financeiro",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Aqui é o Financeiro falando sobre os custos."),
+                t("system:2", "Pessoa 2", "Certo."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "claude_aqui_e_brasil",
+            turns: vec![
+                t("system:1", "Pessoa 1", "No mapa, aqui é o Brasil."),
+                t("system:2", "Pessoa 2", "Entendi."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
     ]
 }
 

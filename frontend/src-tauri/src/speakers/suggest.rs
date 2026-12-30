@@ -71,12 +71,13 @@ const REASON_PARTICIPANT_SUFFIX: &str = " · está nos participantes";
 
 static INTRODUCED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(
-        r"(?i:meu nome (?:completo )?(?:é|e)|me chamo|aqui (?:é|e) (?:o|a)|aqui quem fala (?:é|e)|meu nome:)\s+{NAME}"
+        r"(?i:meu nome (?:completo )?(?:é|e)|me chamo|aqui quem fala (?:é|e)(?:\s+(?:o|a))?|meu nome:)\s+{NAME}"
     ))
     .unwrap()
 });
-static INTRODUCED_WEAK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(&format!(r"(?i:\bsou (?:o|a))\s+{NAME}")).unwrap());
+static INTRODUCED_WEAK: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(&format!(r"(?i:\bsou (?:o|a)|aqui (?:é|e) (?:o|a))\s+{NAME}")).unwrap()
+});
 static THANKED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(r"(?i:obrigad[oa]|valeu|agrade[cç]o)[,\s]+{NAME}")).unwrap()
 });
@@ -171,12 +172,13 @@ impl NameGate {
         !folded.is_empty() && self.saved_or_glossary.contains(&folded)
     }
 
-    /// Regra da porta: só libera uma palavra se estiver no banco do IBGE,
-    /// nos participantes/convidados, nas vozes salvas/glossário ou vier de
-    /// apresentação clara ("meu nome é X", "me chamo X").
+    /// Regra da porta: só libera uma palavra se for primeiro nome do IBGE
+    /// (sobrenome sozinho não abre a porta), estiver nos participantes ou
+    /// convidados, nas vozes salvas/glossário ou vier de apresentação clara
+    /// ("meu nome é X", "me chamo X").
     fn allows(&self, name: &str, from_clear_intro: bool) -> bool {
         from_clear_intro
-            || super::br_names::is_known(name)
+            || super::br_names::is_known_first_name(name)
             || self.in_participants(name)
             || self.in_saved_or_glossary(name)
     }
