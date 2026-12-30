@@ -15,12 +15,14 @@ export interface LiveTurnInput {
   speaker?: string | null;
   speaker_key?: string | null;
   text: string;
+  audio_start_time?: number | null;
 }
 
 export interface LiveTurn {
   speakerKey: string;
   label: string;
   text: string;
+  startTime?: number;
 }
 
 /** Falas que interessam: com voz conhecida e com texto. */
@@ -30,7 +32,11 @@ export function liveTurnsFrom(transcripts: readonly LiveTurnInput[]): LiveTurn[]
     const speakerKey = item.speaker_key?.trim();
     const text = item.text?.trim();
     if (!speakerKey || !text) continue;
-    turns.push({ speakerKey, label: item.speaker?.trim() ?? '', text });
+    const turn: LiveTurn = { speakerKey, label: item.speaker?.trim() ?? '', text };
+    if (typeof item.audio_start_time === 'number' && Number.isFinite(item.audio_start_time)) {
+      turn.startTime = item.audio_start_time;
+    }
+    turns.push(turn);
   }
   return turns;
 }

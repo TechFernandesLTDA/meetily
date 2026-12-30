@@ -22,11 +22,16 @@ export function useLiveSpeakerSuggestions(
   transcripts: readonly LiveTurnInput[],
   isRecording: boolean,
   rename: (speakerKey: string, displayName: string) => Promise<void>,
+  participants: readonly string[] = [],
 ) {
   const [suggestions, setSuggestions] = useState<SpeakerNameSuggestion[]>([]);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const transcriptsRef = useRef(transcripts);
   transcriptsRef.current = transcripts;
+  const participantsRef = useRef(participants);
+  participantsRef.current = participants;
+  const dismissedRef = useRef(dismissed);
+  dismissedRef.current = dismissed;
   const lastAskedAt = useRef<number | null>(null);
   const lastLineCount = useRef(0);
   const busy = useRef(false);
@@ -50,7 +55,18 @@ export function useLiveSpeakerSuggestions(
     lastAskedAt.current = now;
     lastLineCount.current = lineCount;
     try {
-      const found = await invoke<SpeakerNameSuggestion[]>('api_suggest_speaker_names_live', { turns: liveTurnsFrom(current) });
+      const dismissedPairs = Array.from(dismissedRef.current).map((entry) => {
+        const idx = entry.lastIndexOf(':');
+        return {
+          speakerKey: idx >= 0 ? entry.slice(0, idx) : entry,
+          name: idx >= 0 ? entry.slice(idx + 1) : '',
+        };
+      });
+      const found = await invoke<SpeakerNameSuggestion[]>('api_suggest_speaker_names_live', {
+        turns: liveTurnsFrom(current),
+        participants: Array.from(participantsRef.current),
+        dismissed: dismissedPairs,
+      });
       setSuggestions(Array.isArray(found) ? found : []);
     } catch {
       // Conveniência: sem sugestão é o mesmo que nenhuma encontrada.
