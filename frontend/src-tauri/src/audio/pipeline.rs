@@ -341,7 +341,35 @@ impl AudioMixerRingBuffer {
         *seen = true;
         buffer.extend(samples);
 
+        self.absorb_common_stall();
         self.trim_overflow();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn absorb_common_stall(&mut self) {
+        let (Some(mic_gap), Some(sys_gap)) = (self.mic_pending_gap, self.system_pending_gap) else {
+            return;
+        };
+        let shift = mic_gap.min_gap.min(sys_gap.min_gap);
+        if shift <= self.gap_tolerance_samples {
+            return;
+        }
+        // Both streams jumped forward together (e.g. process/CPU stall or sleep):
+        // shift the timeline origin instead of injecting silence into both tracks.
+        self.timeline_origin_samples = self
+            .timeline_origin_samples
+            .map(|origin| origin.saturating_add(shift));
+        let tolerance = self.gap_tolerance_samples;
+        for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
+            if let Some(gap) = pending.as_mut() {
+                gap.min_gap = gap.min_gap.saturating_sub(shift);
+                gap.first_end = gap.first_end.saturating_sub(shift);
+                gap.last_end = gap.last_end.saturating_sub(shift);
+                if gap.min_gap <= tolerance {
+                    *pending = None;
+                }
+            }
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -1958,6 +1986,39 @@ mod policy_tests {
             assert_eq!(mic_pos, expected);
             assert_eq!(sys_pos, expected);
         }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn common_process_stall_does_not_stretch_audio() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+
+        // Both streams jump +3.5s together at tick 150 (simulating a CPU/encoder stall).
+        let stall_secs = 3.5;
+        let total_steps = 300usize; // 6.0s of real audio samples
+        for tick in 0..total_steps {
+            let extra = if tick >= 150 { stall_secs } else { 0.0 };
+            let end_ts = ((tick + 1) * step) as f64 / rate as f64 + extra;
+            ring.add_samples_at(DeviceType::Microphone, vec![0.1; step], end_ts);
+            ring.add_samples_at(DeviceType::System, vec![0.2; step], end_ts);
+            while let Some((m, s)) = ring.extract_window(false) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        }
+        while let Some((m, s)) = ring.extract_window(true) {
+            mic_out.extend(m);
+            sys_out.extend(s);
+        }
+
+        assert_eq!(mic_out.len(), total_steps * step);
+        assert_eq!(sys_out.len(), total_steps * step);
+        assert!(ring.mic_pending_gap.is_none());
+        assert!(ring.system_pending_gap.is_none());
     }
 
     #[cfg(not(target_os = "linux"))]
