@@ -191,10 +191,16 @@ impl CoreAudioCapture {
                 let float_count = byte_count / std::mem::size_of::<f32>();
 
                 if float_count > 0 && !first_buffer.data.is_null() {
-                    let data = unsafe {
+                    let raw = unsafe {
                         std::slice::from_raw_parts(first_buffer.data as *const f32, float_count)
                     };
-                    process_audio_data(ctx, data);
+                    let channels = first_buffer.number_channels.max(1) as usize;
+                    if channels > 1 {
+                        let mono = interleaved_to_mono(raw, channels);
+                        process_audio_data(ctx, &mono);
+                    } else {
+                        process_audio_data(ctx, raw);
+                    }
                 }
             }
 
@@ -294,6 +300,17 @@ impl CoreAudioCapture {
             current_sample_rate,
         })
     }
+}
+
+#[cfg(target_os = "macos")]
+fn interleaved_to_mono(raw: &[f32], channels: usize) -> Vec<f32> {
+    if channels <= 1 {
+        return raw.to_vec();
+    }
+    let ch = channels as f32;
+    raw.chunks_exact(channels)
+        .map(|frame| frame.iter().copied().sum::<f32>() / ch)
+        .collect()
 }
 
 /// Process audio data from the IO proc callback
@@ -421,6 +438,17 @@ impl Stream for CoreAudioStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn interleaved_fallback_downmixes_without_doubling_duration() {
+        let stereo = [0.2f32, 0.6, -0.4, 0.4, 1.0, 0.0];
+        let mono = interleaved_to_mono(&stereo, 2);
+        assert_eq!(mono.len(), 3);
+        assert!((mono[0] - 0.4).abs() < 1e-6);
+        assert!(mono[1].abs() < 1e-6);
+        assert!((mono[2] - 0.5).abs() < 1e-6);
+    }
 
     #[tokio::test]
     #[cfg(target_os = "macos")]

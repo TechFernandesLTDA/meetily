@@ -151,6 +151,19 @@ mod linux_mixing_tests {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+#[derive(Debug, Clone, Copy)]
+struct PendingGap {
+    /// Index in the role's buffer immediately before the first post-gap chunk.
+    offset: usize,
+    /// Smallest gap observed since this candidate opened (drops to <= tolerance on burst catch-up).
+    min_gap: u64,
+    /// Timestamp (in samples from origin) of the first chunk that exposed the gap.
+    first_end: u64,
+    /// Latest chunk timestamp (in samples from origin) seen while confirming the gap.
+    last_end: u64,
+}
+
 /// Ring buffer for synchronized audio mixing
 /// Accumulates samples from mic and system streams until we have aligned windows
 struct AudioMixerRingBuffer {
@@ -158,6 +171,32 @@ struct AudioMixerRingBuffer {
     mic_buffer: VecDeque<f32>,
     #[cfg(not(target_os = "linux"))]
     system_buffer: VecDeque<f32>,
+    #[cfg(not(target_os = "linux"))]
+    mic_seen: bool,
+    #[cfg(not(target_os = "linux"))]
+    system_seen: bool,
+    #[cfg(not(target_os = "linux"))]
+    mic_paused: bool,
+    #[cfg(not(target_os = "linux"))]
+    system_paused: bool,
+    #[cfg(not(target_os = "linux"))]
+    max_stream_lead_samples: usize,
+    #[cfg(not(target_os = "linux"))]
+    sample_rate: u32,
+    #[cfg(not(target_os = "linux"))]
+    gap_tolerance_samples: u64,
+    #[cfg(not(target_os = "linux"))]
+    gap_confirm_samples: u64,
+    #[cfg(not(target_os = "linux"))]
+    timeline_origin_samples: Option<u64>,
+    #[cfg(not(target_os = "linux"))]
+    common_stall_shift_samples: u64,
+    #[cfg(not(target_os = "linux"))]
+    emitted_samples: u64,
+    #[cfg(not(target_os = "linux"))]
+    mic_pending_gap: Option<PendingGap>,
+    #[cfg(not(target_os = "linux"))]
+    system_pending_gap: Option<PendingGap>,
     #[cfg(target_os = "linux")]
     mic_buffer: VecDeque<PositionedAudio>,
     #[cfg(target_os = "linux")]
@@ -204,6 +243,32 @@ impl AudioMixerRingBuffer {
             mic_buffer: VecDeque::with_capacity(max_buffer_size),
             #[cfg(not(target_os = "linux"))]
             system_buffer: VecDeque::with_capacity(max_buffer_size),
+            #[cfg(not(target_os = "linux"))]
+            mic_seen: false,
+            #[cfg(not(target_os = "linux"))]
+            system_seen: false,
+            #[cfg(not(target_os = "linux"))]
+            mic_paused: false,
+            #[cfg(not(target_os = "linux"))]
+            system_paused: false,
+            #[cfg(not(target_os = "linux"))]
+            max_stream_lead_samples: sample_rate as usize,
+            #[cfg(not(target_os = "linux"))]
+            sample_rate,
+            #[cfg(not(target_os = "linux"))]
+            gap_tolerance_samples: (sample_rate / 10) as u64, // 100ms jitter allowance
+            #[cfg(not(target_os = "linux"))]
+            gap_confirm_samples: (sample_rate as u64 * 150) / 1000, // 150ms persistence to ignore delayed bursts
+            #[cfg(not(target_os = "linux"))]
+            timeline_origin_samples: None,
+            #[cfg(not(target_os = "linux"))]
+            common_stall_shift_samples: 0,
+            #[cfg(not(target_os = "linux"))]
+            emitted_samples: 0,
+            #[cfg(not(target_os = "linux"))]
+            mic_pending_gap: None,
+            #[cfg(not(target_os = "linux"))]
+            system_pending_gap: None,
             #[cfg(target_os = "linux")]
             mic_buffer: VecDeque::new(),
             #[cfg(target_os = "linux")]
@@ -220,23 +285,209 @@ impl AudioMixerRingBuffer {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn add_samples(&mut self, device_type: DeviceType, samples: Vec<f32>) {
-        match device_type {
-            DeviceType::Microphone => self.mic_buffer.extend(samples),
-            DeviceType::System => self.system_buffer.extend(samples),
+    fn add_samples_at(&mut self, device_type: DeviceType, samples: Vec<f32>, timestamp_secs: f64) {
+        if samples.is_empty() {
+            return;
+        }
+        let sample_count = samples.len() as u64;
+        let raw_end = (timestamp_secs.max(0.0) * self.sample_rate as f64).round() as u64;
+        let raw_start = raw_end.saturating_sub(sample_count);
+        let origin = *self.timeline_origin_samples.get_or_insert(raw_start);
+        let mut chunk_end = raw_end.saturating_sub(origin);
+        let mut chunk_start = chunk_end.saturating_sub(sample_count);
+
+        let emitted = self.emitted_samples;
+        let tolerance = self.gap_tolerance_samples;
+
+        // If a confirmed common stall shifted the origin forward and delayed samples
+        // arrive later, refund the shift once covered runs past chunk_start beyond tolerance.
+        let current_covered = emitted
+            + match device_type {
+                DeviceType::Microphone => self.mic_buffer.len() as u64,
+                DeviceType::System => self.system_buffer.len() as u64,
+            };
+        let behind = current_covered.saturating_sub(chunk_start);
+        if self.common_stall_shift_samples > 0 && behind > tolerance {
+            let refund = behind.min(self.common_stall_shift_samples);
+            self.timeline_origin_samples = self
+                .timeline_origin_samples
+                .map(|o| o.saturating_sub(refund));
+            self.common_stall_shift_samples -= refund;
+            for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
+                if let Some(gap) = pending.as_mut() {
+                    gap.min_gap = gap.min_gap.saturating_add(refund);
+                    gap.first_end = gap.first_end.saturating_add(refund);
+                    gap.last_end = gap.last_end.saturating_add(refund);
+                }
+            }
+            let new_origin = self.timeline_origin_samples.unwrap_or(0);
+            chunk_end = raw_end.saturating_sub(new_origin);
+            chunk_start = chunk_end.saturating_sub(sample_count);
         }
 
+        let (buffer, seen, paused, pending_gap) = match device_type {
+            DeviceType::Microphone => (
+                &mut self.mic_buffer,
+                &mut self.mic_seen,
+                &mut self.mic_paused,
+                &mut self.mic_pending_gap,
+            ),
+            DeviceType::System => (
+                &mut self.system_buffer,
+                &mut self.system_seen,
+                &mut self.system_paused,
+                &mut self.system_pending_gap,
+            ),
+        };
+        let covered = emitted + buffer.len() as u64;
+        let gap = chunk_start.saturating_sub(covered);
+        if let Some(pending) = pending_gap.as_mut() {
+            // Delayed delivery arrives as a burst: covered catches up and min_gap drops
+            // to <= tolerance, cancelling the candidate gap without inserting silence.
+            pending.min_gap = pending.min_gap.min(gap);
+            pending.last_end = pending.last_end.max(chunk_end);
+            if pending.min_gap <= tolerance {
+                *pending_gap = None;
+            }
+        } else if gap > tolerance {
+            *pending_gap = Some(PendingGap {
+                offset: buffer.len(),
+                min_gap: gap,
+                first_end: chunk_end,
+                last_end: chunk_end,
+            });
+        }
+        *paused = false;
+        *seen = true;
+        buffer.extend(samples);
+
+        self.absorb_common_stall();
+        self.confirm_pending_gap(DeviceType::Microphone);
+        self.confirm_pending_gap(DeviceType::System);
+        self.trim_overflow();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn confirm_pending_gap(&mut self, device_type: DeviceType) {
+        let other_has_pending = match device_type {
+            DeviceType::Microphone => self.system_pending_gap.is_some(),
+            DeviceType::System => self.mic_pending_gap.is_some(),
+        };
+        if other_has_pending {
+            // Wait until both streams confirm or cancel so a shared stall is absorbed first.
+            return;
+        }
+        let max_buf = self.max_buffer_size;
+        let confirm = self.gap_confirm_samples;
+        let (buffer, pending_gap) = match device_type {
+            DeviceType::Microphone => (&mut self.mic_buffer, &mut self.mic_pending_gap),
+            DeviceType::System => (&mut self.system_buffer, &mut self.system_pending_gap),
+        };
+        let ready = pending_gap
+            .as_ref()
+            .is_some_and(|pending| pending.last_end.saturating_sub(pending.first_end) >= confirm);
+        if ready {
+            // Real gap persisted across normal pacing; insert silence right before the post-gap chunk.
+            let confirmed = pending_gap.take().unwrap();
+            let insert_at = confirmed.offset.min(buffer.len());
+            let pad = (confirmed.min_gap as usize).min(max_buf.saturating_sub(buffer.len()));
+            if pad > 0 {
+                let tail: Vec<f32> = buffer.drain(insert_at..).collect();
+                buffer.extend(std::iter::repeat(0.0).take(pad));
+                buffer.extend(tail);
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn absorb_common_stall(&mut self) {
+        let (Some(mic_gap), Some(sys_gap)) = (self.mic_pending_gap, self.system_pending_gap) else {
+            return;
+        };
+        let confirm = self.gap_confirm_samples;
+        let both_persisted = mic_gap.last_end.saturating_sub(mic_gap.first_end) >= confirm
+            && sys_gap.last_end.saturating_sub(sys_gap.first_end) >= confirm;
+        if !both_persisted {
+            return;
+        }
+        let shift = mic_gap.min_gap.min(sys_gap.min_gap);
+        if shift <= self.gap_tolerance_samples {
+            return;
+        }
+        // Both streams jumped forward together and persisted past confirm (e.g. process/CPU stall
+        // with dropped audio): shift the timeline origin instead of injecting silence into both tracks.
+        self.timeline_origin_samples = self
+            .timeline_origin_samples
+            .map(|origin| origin.saturating_add(shift));
+        self.common_stall_shift_samples = self.common_stall_shift_samples.saturating_add(shift);
+        let tolerance = self.gap_tolerance_samples;
+        for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
+            if let Some(gap) = pending.as_mut() {
+                gap.min_gap = gap.min_gap.saturating_sub(shift);
+                gap.first_end = gap.first_end.saturating_sub(shift);
+                gap.last_end = gap.last_end.saturating_sub(shift);
+                if gap.min_gap <= tolerance {
+                    *pending = None;
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn add_samples(&mut self, device_type: DeviceType, samples: Vec<f32>) {
+        if samples.is_empty() {
+            return;
+        }
+        match device_type {
+            DeviceType::Microphone => {
+                if self.mic_paused && self.system_seen && self.mic_buffer.is_empty() && !self.system_buffer.is_empty() {
+                    let pad = self.system_buffer.len().min(self.max_buffer_size);
+                    self.mic_buffer.extend(std::iter::repeat(0.0).take(pad));
+                }
+                self.mic_paused = false;
+                self.mic_seen = true;
+                self.mic_buffer.extend(samples);
+            }
+            DeviceType::System => {
+                if self.system_paused && self.mic_seen && self.system_buffer.is_empty() && !self.mic_buffer.is_empty() {
+                    let pad = self.mic_buffer.len().min(self.max_buffer_size);
+                    self.system_buffer.extend(std::iter::repeat(0.0).take(pad));
+                }
+                self.system_paused = false;
+                self.system_seen = true;
+                self.system_buffer.extend(samples);
+            }
+        }
+
+        self.trim_overflow();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn trim_overflow(&mut self) {
         if self.mic_buffer.len() > self.max_buffer_size {
-            self.mic_dropped_samples += (self.mic_buffer.len() - self.max_buffer_size) as u64;
+            let drop_count = self.mic_buffer.len() - self.max_buffer_size;
+            self.mic_dropped_samples += drop_count as u64;
+            self.mic_buffer.drain(0..drop_count);
+            if let Some(pending) = self.mic_pending_gap.as_mut() {
+                if drop_count > pending.offset {
+                    self.mic_pending_gap = None;
+                } else {
+                    pending.offset -= drop_count;
+                }
+            }
         }
         if self.system_buffer.len() > self.max_buffer_size {
-            self.system_dropped_samples += (self.system_buffer.len() - self.max_buffer_size) as u64;
-        }
-        while self.mic_buffer.len() > self.max_buffer_size {
-            self.mic_buffer.pop_front();
-        }
-        while self.system_buffer.len() > self.max_buffer_size {
-            self.system_buffer.pop_front();
+            let drop_count = self.system_buffer.len() - self.max_buffer_size;
+            self.system_dropped_samples += drop_count as u64;
+            self.system_buffer.drain(0..drop_count);
+            if let Some(pending) = self.system_pending_gap.as_mut() {
+                if drop_count > pending.offset {
+                    self.system_pending_gap = None;
+                } else {
+                    pending.offset -= drop_count;
+                }
+            }
         }
     }
 
@@ -311,60 +562,97 @@ impl AudioMixerRingBuffer {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn can_mix(&self) -> bool {
-        self.mic_buffer.len() >= self.window_size_samples ||
-        self.system_buffer.len() >= self.window_size_samples
+    fn can_mix(&self, flush: bool) -> bool {
+        let mic_len = self.mic_buffer.len();
+        let sys_len = self.system_buffer.len();
+        if flush {
+            return mic_len > 0 || sys_len > 0;
+        }
+        let both_ready = mic_len >= self.window_size_samples && sys_len >= self.window_size_samples;
+        if both_ready {
+            return true;
+        }
+        let max_len = mic_len.max(sys_len);
+        let pending_in_window = [self.mic_pending_gap, self.system_pending_gap]
+            .into_iter()
+            .flatten()
+            .any(|gap| gap.offset < self.window_size_samples);
+        if pending_in_window {
+            // Wait briefly for a delayed burst to catch up (or a real gap to confirm)
+            // before emitting samples past the candidate gap boundary.
+            return max_len >= self.window_size_samples + self.max_stream_lead_samples;
+        }
+        if self.mic_seen && self.system_seen {
+            // Wait for the lagging stream instead of zero-padding on every jittered
+            // window (which stretches the saved recording past wall-clock time). Only
+            // pad once the leader is a full second past the window boundary.
+            max_len >= self.window_size_samples + self.max_stream_lead_samples
+        } else {
+            max_len >= self.window_size_samples
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn extract_window(&mut self) -> Option<(Vec<f32>, Vec<f32>)> {
-        if !self.can_mix() {
+    fn extract_window(&mut self, flush: bool) -> Option<(Vec<f32>, Vec<f32>)> {
+        if !self.can_mix(flush) {
             return None;
         }
 
-        // Extract mic window with zero-padding for incomplete buffers
-        // Zero-padding (silence) is preferred over last-sample-hold to prevent artifacts
+        if !flush {
+            // If one stream stopped delivering packets (for example WASAPI loopback
+            // during silence) and the leader hit the lead limit, mark the silent side
+            // as inactive so the caller drains the leader's backlog window by window
+            // instead of keeping ~1s of stale audio when the silent stream resumes.
+            let lead_limit = self.window_size_samples + self.max_stream_lead_samples;
+            if self.mic_buffer.len() < self.window_size_samples
+                && self.system_buffer.len() >= lead_limit
+            {
+                self.mic_seen = false;
+                self.mic_paused = true;
+                self.mic_pending_gap = None;
+            }
+            if self.system_buffer.len() < self.window_size_samples
+                && self.mic_buffer.len() >= lead_limit
+            {
+                self.system_seen = false;
+                self.system_paused = true;
+                self.system_pending_gap = None;
+            }
+        }
 
-        // Extract mic window (or pad with zeros if insufficient data)
-        let mic_window = if self.mic_buffer.len() >= self.window_size_samples {
-            // Enough mic data - drain window
-            self.mic_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.mic_buffer.is_empty() {
-            // Some mic data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.mic_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
+        let target_len = if flush {
+            self.mic_buffer
+                .len()
+                .max(self.system_buffer.len())
+                .min(self.window_size_samples)
         } else {
-            // No mic data - return silence
-            vec![0.0; self.window_size_samples]
+            self.window_size_samples
         };
 
-        // Extract system window (or pad with zeros if insufficient data)
-        let sys_window = if self.system_buffer.len() >= self.window_size_samples {
-            // Enough system data - drain window
-            self.system_buffer.drain(0..self.window_size_samples).collect()
-        } else if !self.system_buffer.is_empty() {
-            // Some system data but not enough - consume all + pad with zeros
-            let available: Vec<f32> = self.system_buffer.drain(..).collect();
-            let mut padded = Vec::with_capacity(self.window_size_samples);
-            padded.extend_from_slice(&available);
-
-            // Use zero-padding (silence) to prevent repetition artifacts
-            // Zero-padding is inaudible at 48kHz sample rate
-            padded.resize(self.window_size_samples, 0.0);
-
-            padded
-        } else {
-            // No system data - return silence
-            vec![0.0; self.window_size_samples]
+        let drain_or_pad = |buffer: &mut VecDeque<f32>| {
+            if buffer.len() >= target_len {
+                buffer.drain(0..target_len).collect()
+            } else if !buffer.is_empty() {
+                let mut padded: Vec<f32> = buffer.drain(..).collect();
+                padded.resize(target_len, 0.0);
+                padded
+            } else {
+                vec![0.0; target_len]
+            }
         };
 
+        let mic_window = drain_or_pad(&mut self.mic_buffer);
+        let sys_window = drain_or_pad(&mut self.system_buffer);
+        for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
+            if let Some(gap) = pending.as_mut() {
+                if target_len > gap.offset {
+                    *pending = None;
+                } else {
+                    gap.offset -= target_len;
+                }
+            }
+        }
+        self.emitted_samples += target_len as u64;
         Some((mic_window, sys_window))
     }
 
@@ -869,9 +1157,9 @@ impl AudioCapture {
         //     }
         // }
 
-        // Use global recording timestamp for proper synchronization
+        // Use active recording timestamp (excluding paused time) for proper synchronization
         #[cfg(not(target_os = "linux"))]
-        let timestamp = timestamp.unwrap_or_else(|| self.state.get_recording_duration().unwrap_or(0.0));
+        let timestamp = timestamp.unwrap_or_else(|| self.state.get_active_recording_duration().unwrap_or(0.0));
         #[cfg(target_os = "linux")]
         let timestamp = timestamp.unwrap_or_else(|| {
             // ALSA callback jitter must not become gaps in its single-role recording.
@@ -1257,7 +1545,7 @@ impl AudioPipeline {
                     self.ring_buffer.add_samples_at(chunk.device_type, chunk.data,
                         (chunk.timestamp * self.sample_rate as f64).round().max(0.0) as u64);
                     #[cfg(not(target_os = "linux"))]
-                    self.ring_buffer.add_samples(chunk.device_type, chunk.data);
+                    self.ring_buffer.add_samples_at(chunk.device_type, chunk.data, chunk.timestamp);
                     self.mix_ready(false, chunk.timestamp);
 
                 }
@@ -1277,7 +1565,7 @@ impl AudioPipeline {
             #[cfg(target_os = "linux")]
             let window = self.ring_buffer.extract_aligned(flush);
             #[cfg(not(target_os = "linux"))]
-            let window = { let _ = flush; self.ring_buffer.extract_window() };
+            let window = self.ring_buffer.extract_window(flush);
             let Some((mic, system)) = window else { break; };
             #[cfg(target_os = "linux")]
             let timestamp = { let _ = timestamp; (self.ring_buffer.position.unwrap() - mic.len() as u64) as f64 / self.sample_rate as f64 };
@@ -1314,7 +1602,6 @@ impl AudioPipeline {
     }
 
     fn flush_remaining_audio(&mut self) -> Result<()> {
-        #[cfg(target_os = "linux")]
         self.mix_ready(true, 0.0);
         self.flush_channel(DeviceType::Microphone);
         self.flush_channel(DeviceType::System);
@@ -1574,5 +1861,491 @@ mod policy_tests {
         // uninterrupted speech. Batch import/retranscription use 2000ms.
         // See #679 and #756.
         assert_eq!(VAD_REDEMPTION_TIME_MS, 500);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn jittered_streams_keep_wall_clock_duration_and_flush_tail() {
+        for alt_lag_ms in [50usize, 100, 200] {
+            let mut ring = AudioMixerRingBuffer::new(48000);
+            let mut emitted = 0usize;
+            let mut mic_sent = 0usize;
+            let mut sys_sent = 0usize;
+            let target = 60 * 48000usize;
+            let lag = alt_lag_ms * 48;
+            let mut w = 0usize;
+            while mic_sent < target || sys_sent < target {
+                let (dm, ds) = if w % 2 == 0 {
+                    ((target - mic_sent).min(28800), (target - sys_sent).min(28800 - lag))
+                } else {
+                    ((target - mic_sent).min(28800 - lag), (target - sys_sent).min(28800))
+                };
+                if dm > 0 {
+                    ring.add_samples(DeviceType::Microphone, vec![0.1; dm]);
+                    mic_sent += dm;
+                }
+                if ds > 0 {
+                    ring.add_samples(DeviceType::System, vec![0.1; ds]);
+                    sys_sent += ds;
+                }
+                while let Some((m, _)) = ring.extract_window(false) {
+                    emitted += m.len();
+                }
+                w += 1;
+            }
+            while let Some((m, _)) = ring.extract_window(true) {
+                emitted += m.len();
+            }
+            assert_eq!(emitted, target, "lag {alt_lag_ms}ms stretched audio");
+        }
+
+        // Stopped counterpart still advances once leader exceeds window + 1s lead.
+        let mut ring = AudioMixerRingBuffer::new(48000);
+        ring.add_samples(DeviceType::Microphone, vec![1.0; 28800]);
+        ring.add_samples(DeviceType::System, vec![1.0; 100]);
+        assert!(ring.extract_window(false).is_none());
+        ring.add_samples(DeviceType::Microphone, vec![1.0; 48000]);
+        assert!(ring.extract_window(false).is_some());
+        assert!(!ring.system_seen);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn stopped_system_stream_drains_lead_and_realigns_after_10s_silence() {
+        let rate = 48000usize;
+        let window = 28800usize; // 600ms
+        let step = 960usize; // 20ms
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+
+        let drain = |ring: &mut AudioMixerRingBuffer,
+                     mic_out: &mut Vec<f32>,
+                     sys_out: &mut Vec<f32>,
+                     flush: bool| {
+            while let Some((m, s)) = ring.extract_window(flush) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        };
+
+        // Both active for 1.8s (3 exact windows).
+        for _ in 0..90 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+
+        // System loopback stops completely for 10s while mic keeps sending.
+        for _ in 0..500 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        assert!(
+            !ring.system_seen,
+            "silent system stream should be marked inactive after lead limit"
+        );
+        assert!(
+            ring.mic_buffer.len() < window,
+            "mic backlog must be drained instead of holding ~1s: {} samples",
+            ring.mic_buffer.len()
+        );
+
+        // Both streams resume simultaneously at t = 11.8s with markers.
+        let mut mic_marker = vec![0.1; step];
+        mic_marker[0] = 0.7;
+        let mut sys_marker = vec![0.2; step];
+        sys_marker[0] = 0.9;
+        // System arrives at t = 11.8s alongside mic (before mic's t = 11.8s packet is appended):
+        // pre-padding matches the 19,200 buffered samples from t = 11.4s..11.8s, giving exact alignment.
+        ring.add_samples(DeviceType::System, sys_marker);
+        ring.add_samples(DeviceType::Microphone, mic_marker);
+        drain(&mut ring, &mut mic_out, &mut sys_out, false);
+
+        for _ in 0..30 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        drain(&mut ring, &mut mic_out, &mut sys_out, true);
+
+        let mic_pos = mic_out
+            .iter()
+            .position(|&s| (s - 0.7).abs() < 1e-6)
+            .expect("mic marker present");
+        let sys_pos = sys_out
+            .iter()
+            .position(|&s| (s - 0.9).abs() < 1e-6)
+            .expect("system marker present");
+        let delta = mic_pos.abs_diff(sys_pos);
+        assert_eq!(delta, 0, "markers drifted by {delta} samples after 10s silence");
+
+        // Also check reverse arrival order (mic's packet arrives first in the same 20ms tick):
+        // drift is bounded to that single 20ms packet instead of ~1s.
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+        for _ in 0..90 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        for _ in 0..500 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        let mut mic_marker = vec![0.1; step];
+        mic_marker[0] = 0.7;
+        let mut sys_marker = vec![0.2; step];
+        sys_marker[0] = 0.9;
+        ring.add_samples(DeviceType::Microphone, mic_marker);
+        ring.add_samples(DeviceType::System, sys_marker);
+        drain(&mut ring, &mut mic_out, &mut sys_out, true);
+        let mic_pos = mic_out.iter().position(|&s| (s - 0.7).abs() < 1e-6).unwrap();
+        let sys_pos = sys_out.iter().position(|&s| (s - 0.9).abs() < 1e-6).unwrap();
+        assert_eq!(mic_pos.abs_diff(sys_pos), step);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn short_and_repeated_system_gaps_stay_aligned_and_preserve_duration() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let total_steps = 750usize; // 15.0s
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+
+        // System silent gaps: 0.3s, 0.9s, 0.3s, and 0.6s (in 20ms ticks).
+        let gaps: &[(usize, usize)] = &[
+            (100, 115), // 2.0s..2.3s (0.3s)
+            (200, 245), // 4.0s..4.9s (0.9s)
+            (350, 365), // 7.0s..7.3s (0.3s)
+            (500, 530), // 10.0s..10.6s (0.6s)
+        ];
+        // Simultaneous marker right after each gap finishes.
+        let marker_ticks: &[(usize, f32)] = &[
+            (115, 0.61),
+            (245, 0.72),
+            (365, 0.83),
+            (530, 0.94),
+        ];
+
+        for tick in 0..total_steps {
+            let end_ts = ((tick + 1) * step) as f64 / rate as f64;
+            let marker = marker_ticks.iter().find(|&&(t, _)| t == tick).map(|&(_, v)| v);
+            let mut mic_chunk = vec![0.1; step];
+            if let Some(value) = marker {
+                mic_chunk[0] = value;
+            }
+            ring.add_samples_at(DeviceType::Microphone, mic_chunk, end_ts);
+
+            let in_gap = gaps.iter().any(|&(start, end)| tick >= start && tick < end);
+            if !in_gap {
+                let mut sys_chunk = vec![0.2; step];
+                if let Some(value) = marker {
+                    sys_chunk[0] = value;
+                }
+                ring.add_samples_at(DeviceType::System, sys_chunk, end_ts);
+            }
+            while let Some((m, s)) = ring.extract_window(false) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        }
+        while let Some((m, s)) = ring.extract_window(true) {
+            mic_out.extend(m);
+            sys_out.extend(s);
+        }
+
+        // Duration preserved exactly (15.0s).
+        assert_eq!(mic_out.len(), total_steps * step);
+        assert_eq!(sys_out.len(), total_steps * step);
+
+        // Drift after every resumption stays within 100ms (4800 samples).
+        let max_drift = rate / 10;
+        for &(tick, value) in marker_ticks {
+            let expected = tick * step;
+            let mic_pos = mic_out
+                .iter()
+                .position(|&s| (s - value).abs() < 1e-6)
+                .expect("mic marker present");
+            let sys_pos = sys_out
+                .iter()
+                .position(|&s| (s - value).abs() < 1e-6)
+                .expect("system marker present");
+            let drift = mic_pos.abs_diff(sys_pos);
+            assert!(
+                drift <= max_drift,
+                "tick {tick}: drift {drift} exceeded {max_drift} (mic={mic_pos}, sys={sys_pos}, expected={expected})"
+            );
+            assert_eq!(mic_pos, expected);
+            assert_eq!(sys_pos, expected);
+        }
+
+        // Small jitter below the 100ms tolerance does not inject silence or stretch duration.
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut emitted = 0usize;
+        for tick in 0..300usize {
+            let base_end = ((tick + 1) * step) as f64 / rate as f64;
+            ring.add_samples_at(DeviceType::Microphone, vec![0.1; step], base_end);
+            let jitter = if tick % 2 == 0 { 0.08 } else { 0.0 };
+            ring.add_samples_at(DeviceType::System, vec![0.2; step], base_end + jitter);
+            while let Some((m, _)) = ring.extract_window(false) {
+                emitted += m.len();
+            }
+        }
+        while let Some((m, _)) = ring.extract_window(true) {
+            emitted += m.len();
+        }
+        assert_eq!(emitted, 300 * step);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn delayed_delivery_bursts_do_not_stretch_or_drift() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let total_steps = 750usize; // 15.0s
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+        let mut delayed_sys: Vec<Vec<f32>> = Vec::new();
+
+        // System delivery stalls without losing samples:
+        // 0.3s burst at t = 2.0s..2.3s (15 chunks) and 0.9s burst at t = 6.0s..6.9s (45 chunks).
+        let delays: &[(usize, usize)] = &[
+            (100, 115), // 0.3s delayed, delivered at tick 115
+            (300, 345), // 0.9s delayed, delivered at tick 345
+        ];
+        // Simultaneous markers placed during/after each burst (original capture positions preserved).
+        let marker_ticks: &[(usize, f32)] = &[
+            (100, 0.51),
+            (120, 0.62),
+            (300, 0.73),
+            (350, 0.84),
+        ];
+
+        for tick in 0..total_steps {
+            let end_ts = ((tick + 1) * step) as f64 / rate as f64;
+            let marker = marker_ticks.iter().find(|&&(t, _)| t == tick).map(|&(_, v)| v);
+
+            let mut mic_chunk = vec![0.1; step];
+            if let Some(value) = marker {
+                mic_chunk[0] = value;
+            }
+            ring.add_samples_at(DeviceType::Microphone, mic_chunk, end_ts);
+
+            let mut sys_chunk = vec![0.2; step];
+            if let Some(value) = marker {
+                sys_chunk[0] = value;
+            }
+            let in_delay = delays.iter().any(|&(start, end)| tick >= start && tick < end);
+            if in_delay {
+                delayed_sys.push(sys_chunk);
+            } else {
+                // Flush the held burst at the current processing timestamp before the live chunk.
+                for held in delayed_sys.drain(..) {
+                    ring.add_samples_at(DeviceType::System, held, end_ts);
+                }
+                ring.add_samples_at(DeviceType::System, sys_chunk, end_ts);
+            }
+
+            while let Some((m, s)) = ring.extract_window(false) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        }
+        while let Some((m, s)) = ring.extract_window(true) {
+            mic_out.extend(m);
+            sys_out.extend(s);
+        }
+
+        // Exact duration preserved (no silence injected for delayed bursts).
+        assert_eq!(mic_out.len(), total_steps * step);
+        assert_eq!(sys_out.len(), total_steps * step);
+
+        // Zero permanent drift (well within 100ms tolerance).
+        let max_drift = rate / 10;
+        for &(tick, value) in marker_ticks {
+            let expected = tick * step;
+            let mic_pos = mic_out
+                .iter()
+                .position(|&s| (s - value).abs() < 1e-6)
+                .expect("mic marker present");
+            let sys_pos = sys_out
+                .iter()
+                .position(|&s| (s - value).abs() < 1e-6)
+                .expect("system marker present");
+            assert!(
+                mic_pos.abs_diff(sys_pos) <= max_drift,
+                "tick {tick}: drift {} exceeded {max_drift}",
+                mic_pos.abs_diff(sys_pos)
+            );
+            assert_eq!(mic_pos, expected);
+            assert_eq!(sys_pos, expected);
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn common_process_stall_does_not_stretch_audio() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+
+        // Both streams jump +3.5s together at tick 150 (simulating a CPU/encoder stall).
+        let stall_secs = 3.5;
+        let total_steps = 300usize; // 6.0s of real audio samples
+        for tick in 0..total_steps {
+            let extra = if tick >= 150 { stall_secs } else { 0.0 };
+            let end_ts = ((tick + 1) * step) as f64 / rate as f64 + extra;
+            ring.add_samples_at(DeviceType::Microphone, vec![0.1; step], end_ts);
+            ring.add_samples_at(DeviceType::System, vec![0.2; step], end_ts);
+            while let Some((m, s)) = ring.extract_window(false) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        }
+        while let Some((m, s)) = ring.extract_window(true) {
+            mic_out.extend(m);
+            sys_out.extend(s);
+        }
+
+        assert_eq!(mic_out.len(), total_steps * step);
+        assert_eq!(sys_out.len(), total_steps * step);
+        assert!(ring.mic_pending_gap.is_none());
+        assert!(ring.system_pending_gap.is_none());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn lossless_common_stall_followed_by_system_gap_stays_aligned() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let max_drift = rate / 10; // 100ms
+
+        // Both immediate bursts (origin never shifts) and late bursts after >150ms
+        // (origin shifts on confirm, then refunds as delayed samples catch up).
+        for stall_ms in [300usize, 900, 3500] {
+            for release_delay_ticks in [0usize, 10] {
+                let stall_ticks = stall_ms / 20;
+                let stall_secs = stall_ms as f64 / 1000.0;
+                let sys_gap_ticks = 45usize; // 0.9s real gap only in system
+                let sys_gap_start = 100 + stall_ticks + release_delay_ticks + 40;
+                let sys_gap_end = sys_gap_start + sys_gap_ticks;
+                let total_ticks = sys_gap_end + 40;
+                let marker_tick = sys_gap_end + 5;
+                let marker_val = 0.77f32;
+
+                let mut ring = AudioMixerRingBuffer::new(rate as u32);
+                let mut held_mic: Vec<Vec<f32>> = Vec::new();
+                let mut held_sys: Vec<Vec<f32>> = Vec::new();
+                let mut mic_out = Vec::new();
+                let mut sys_out = Vec::new();
+                let mut saw_origin_shift = false;
+
+                let stall_start = 100usize;
+                let stall_end = stall_start + stall_ticks;
+                let release_tick = stall_end + release_delay_ticks;
+                let mut wall_extra = 0.0;
+
+                for tick in 0..total_ticks {
+                    let is_marker = tick == marker_tick;
+                    let mut mic_chunk = vec![0.1; step];
+                    let mut sys_chunk = vec![0.2; step];
+                    if is_marker {
+                        mic_chunk[0] = marker_val;
+                        sys_chunk[0] = marker_val;
+                    }
+
+                    if tick >= stall_start && tick < stall_end {
+                        held_mic.push(mic_chunk);
+                        held_sys.push(sys_chunk);
+                        continue;
+                    }
+                    if tick == stall_end {
+                        wall_extra = stall_secs;
+                    }
+                    let end_ts = ((tick + 1 - if tick >= stall_end { stall_ticks } else { 0 })
+                        * step) as f64
+                        / rate as f64
+                        + wall_extra;
+
+                    if tick == release_tick {
+                        // Drain held samples on both streams at current processing timestamp.
+                        let pairs: Vec<_> = held_mic.drain(..).zip(held_sys.drain(..)).collect();
+                        for (m, s) in pairs {
+                            ring.add_samples_at(DeviceType::Microphone, m, end_ts);
+                            ring.add_samples_at(DeviceType::System, s, end_ts);
+                        }
+                    }
+
+                    ring.add_samples_at(DeviceType::Microphone, mic_chunk, end_ts);
+                    if tick < sys_gap_start || tick >= sys_gap_end {
+                        ring.add_samples_at(DeviceType::System, sys_chunk, end_ts);
+                    }
+                    if ring.common_stall_shift_samples > 0 {
+                        saw_origin_shift = true;
+                    }
+                    while let Some((m, s)) = ring.extract_window(false) {
+                        mic_out.extend(m);
+                        sys_out.extend(s);
+                    }
+                }
+                while let Some((m, s)) = ring.extract_window(true) {
+                    mic_out.extend(m);
+                    sys_out.extend(s);
+                }
+
+                let expected_samples = (total_ticks * step) as usize;
+                assert_eq!(
+                    mic_out.len(),
+                    expected_samples,
+                    "stall={stall_ms}ms delay_ticks={release_delay_ticks}: duration stretched/shrunk"
+                );
+                assert_eq!(sys_out.len(), expected_samples);
+                if release_delay_ticks == 0 {
+                    assert!(
+                        !saw_origin_shift,
+                        "stall={stall_ms}ms immediate burst must not shift origin"
+                    );
+                } else {
+                    assert!(
+                        saw_origin_shift,
+                        "stall={stall_ms}ms delayed burst test should exercise confirm+refund"
+                    );
+                }
+                let mic_pos = mic_out
+                    .iter()
+                    .position(|&s| (s - marker_val).abs() < 1e-6)
+                    .expect("mic marker present");
+                let sys_pos = sys_out
+                    .iter()
+                    .position(|&s| (s - marker_val).abs() < 1e-6)
+                    .expect("sys marker present");
+                assert!(
+                    mic_pos.abs_diff(sys_pos) <= max_drift,
+                    "stall={stall_ms}ms delay_ticks={release_delay_ticks}: drift {} > {max_drift}",
+                    mic_pos.abs_diff(sys_pos)
+                );
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn single_stream_does_not_stall_waiting_for_absent_counterpart() {
+        let mut ring = AudioMixerRingBuffer::new(48000);
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 28800]);
+        let (mic, sys) = ring.extract_window(false).expect("single stream should emit");
+        assert_eq!(mic.len(), 28800);
+        assert!(sys.iter().all(|&s| s == 0.0));
+        ring.add_samples(DeviceType::Microphone, vec![0.5; 1234]);
+        let (tail_mic, tail_sys) = ring.extract_window(true).expect("flush emits tail");
+        assert_eq!(tail_mic.len(), 1234);
+        assert_eq!(tail_sys.len(), 1234);
     }
 }
