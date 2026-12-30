@@ -10,7 +10,7 @@ mock.module('@tauri-apps/api/core', () => ({ ...originalCore,
   invoke: invokeMock,
 }));
 // The analytics module must load after the Tauri invoke mock is registered.
-const { Analytics } = await import('../../src/lib/analytics');
+const { Analytics, localDayKey } = await import('../../src/lib/analytics');
 
 describe('summary generation analytics', () => {
   test('sends whole seconds and preserves an omitted duration', async () => {
@@ -87,4 +87,9 @@ test('transcription error spike containment', async () => {
   } finally {
     Analytics.reset();
   }
+});
+
+test('localDayKey usa o dia civil local em vez de UTC', () => {
+  expect(localDayKey(new Date(2026, 11, 29, 23, 30, 0))).toBe('2026-12-29');
+  expect(localDayKey(new Date(2026, 0, 5, 0, 5, 0))).toBe('2026-01-05');
 });
