@@ -20,12 +20,41 @@ export function suggestedNameByVoice(suggestions: readonly SpeakerNameSuggestion
   return map;
 }
 
-/** Drops suggestions the person already dismissed in this session. */
+function foldSimple(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function samePersonName(a: string, b: string): boolean {
+  const fa = foldSimple(a);
+  const fb = foldSimple(b);
+  if (!fa || !fb) return false;
+  if (fa === fb) return true;
+  const firstA = fa.split(/\s+/)[0] ?? '';
+  const firstB = fb.split(/\s+/)[0] ?? '';
+  return (!fa.includes(' ') && fa === firstB) || (!fb.includes(' ') && fb === firstA);
+}
+
+/** Drops suggestions the person already dismissed (matching full or first name). */
 export function visibleSuggestions(
   suggestions: SpeakerNameSuggestion[],
   dismissed: ReadonlySet<string>,
 ): SpeakerNameSuggestion[] {
-  return suggestions.filter((item) => !dismissed.has(`${item.speaker_key}:${item.name}`));
+  const pairs: Array<[string, string]> = [];
+  for (const entry of dismissed) {
+    const idx = entry.lastIndexOf(':');
+    if (idx < 0) continue;
+    pairs.push([entry.slice(0, idx), entry.slice(idx + 1)]);
+  }
+  return suggestions.filter(
+    (item) =>
+      !pairs.some(
+        ([key, name]) => key === item.speaker_key && samePersonName(name, item.name),
+      ),
+  );
 }
 
 /**

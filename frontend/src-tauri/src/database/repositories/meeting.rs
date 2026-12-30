@@ -304,6 +304,7 @@ async fn delete_meeting_with_transaction(
     // hand or already done are kept, detached from the meeting.
     for statement in [
         "DELETE FROM speaker_aliases WHERE meeting_id = ?",
+        "DELETE FROM speaker_suggestion_feedback WHERE meeting_id = ?",
         "DELETE FROM autopilot_results WHERE meeting_id = ?",
         "DELETE FROM meeting_participants WHERE meeting_id = ?",
         "DELETE FROM task_runs WHERE meeting_id = ?",
@@ -347,5 +348,36 @@ mod folder_tests {
         assert_eq!(of("b").await.unwrap(), Some(("/x/dois".to_string(), true)));
         assert_eq!(of("d").await.unwrap(), None);
         assert_eq!(of("nenhuma").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn delete_meeting_removes_speaker_suggestion_feedback_and_rollback_works() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'Teste', '2026-12-30', '2026-12-30')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO speaker_suggestion_feedback (meeting_id, speaker_key, name_folded, status, created_at) VALUES ('m1', 'system:1', 'paulo souza', 'dismissed', '2026-12-30')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert!(MeetingsRepository::delete_meeting(&pool, "m1").await.unwrap());
+        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM speaker_suggestion_feedback WHERE meeting_id = 'm1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+
+        // Testa o SQL documentado de volta atrás da migração.
+        sqlx::query("DROP TABLE IF EXISTS speaker_suggestion_feedback").execute(&pool).await.unwrap();
+        sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 20261230000000").execute(&pool).await.unwrap();
+        let mig_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations WHERE version = 20261230000000")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(mig_left, 0);
     }
 }

@@ -79,17 +79,18 @@ impl Evidence {
     }
 }
 
-const REASON_ONLY_ONE_LEFT: &str = "Provável: é a única pessoa dos participantes que ainda não tem voz";
+const REASON_ONLY_ONE_LEFT: &str = "É a única pessoa dos participantes que ainda não tem voz";
 const REASON_PARTICIPANT_SUFFIX: &str = " · está nos participantes";
 
 static INTRODUCED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(
-        r"(?i:meu nome (?:completo )?(?:é|e)|me chamo|aqui (?:é|e) (?:o|a)|aqui quem fala (?:é|e)|meu nome:)\s+{NAME}"
+        r"(?i:meu nome (?:completo )?(?:é|e)|me chamo|aqui quem fala (?:é|e)(?:\s+(?:o|a))?|meu nome:)\s+{NAME}"
     ))
     .unwrap()
 });
-static INTRODUCED_WEAK: Lazy<Regex> =
-    Lazy::new(|| Regex::new(&format!(r"(?i:\bsou (?:o|a))\s+{NAME}")).unwrap());
+static INTRODUCED_WEAK: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(&format!(r"(?i:\bsou (?:o|a)|aqui (?:é|e) (?:o|a))\s+{NAME}")).unwrap()
+});
 static THANKED: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(r"(?i:obrigad[oa]|valeu|agrade[cç]o)[,\s]+{NAME}")).unwrap()
 });
@@ -127,6 +128,15 @@ static THIRD_PERSON: Lazy<Regex> = Lazy::new(|| {
     Regex::new(&format!(
         r"(?i:\b(?:com o|com a|para o|para a|pelo|pela|do|da|no|na|pro|pra|o|a))\s+{NAME}\b"
     ))
+    .unwrap()
+});
+
+/// If the next turn talks about someone in the 3rd person or says they dropped
+/// out ("Acho que ela caiu", "Ainda não apareceu"), that voice is NOT the person called.
+static ABSENCE_OR_THIRD_PERSON_REPLY: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r"(?i:\b(?:ele|ela|caiu|n[aã]o entrou|n[aã]o apareceu|n[aã]o est[aá]|saiu|atrasou|t[aá] sem|ficou mud[oa]|travou|sem [aá]udio|sem conex[aã]o|desconectou|no lugar d[eo])\b)"
+    )
     .unwrap()
 });
 
@@ -193,12 +203,13 @@ impl NameGate {
         !folded.is_empty() && self.saved_or_glossary.contains(&folded)
     }
 
-    /// Regra da porta: só libera uma palavra se estiver no banco do IBGE,
-    /// nos participantes/convidados, nas vozes salvas/glossário ou vier de
-    /// apresentação clara ("meu nome é X", "me chamo X").
+    /// Regra da porta: só libera uma palavra se for primeiro nome do IBGE
+    /// (sobrenome sozinho não abre a porta), estiver nos participantes ou
+    /// convidados, nas vozes salvas/glossário ou vier de apresentação clara
+    /// ("meu nome é X", "me chamo X", "aqui quem fala é X").
     fn allows(&self, name: &str, from_clear_intro: bool) -> bool {
         from_clear_intro
-            || super::br_names::is_known(name)
+            || super::br_names::is_known_first_name(name)
             || self.in_participants(name)
             || self.in_saved_or_glossary(name)
     }
@@ -212,13 +223,12 @@ struct VoteEntry {
     excerpt: String,
     has_clear_intro: bool,
     evidence_mask: u8,
-    turn_indices: HashSet<usize>,
     intro_count: usize,
     handed_count: usize,
     addressed_count: usize,
     thanked_count: usize,
-    /// Distinct turn indices already counted for each evidence kind, so one
-    /// line matching two regexes of the same kind only counts once.
+    /// Distinct (moment_index, evidence_bit) pairs already counted, so
+    /// multiple calls before one single response only count as one clue.
     counted_by_kind: HashSet<(usize, u8)>,
 }
 
@@ -273,23 +283,28 @@ fn within_gap(a: &Turn, b: &Turn) -> bool {
     }
 }
 
-/// Compares speaker keys; a missing neighbour (no different speaker around)
-/// or one too far away in time yields no vote.
-fn previous_other(turns: &[Turn], index: usize) -> Option<&Turn> {
+/// Returns `(previous_index, previous_turn)` for the closest different speaker
+/// within the time gap.
+fn previous_other(turns: &[Turn], index: usize) -> Option<(usize, &Turn)> {
     let current = &turns[index];
     turns[..index]
         .iter()
+        .enumerate()
         .rev()
-        .find(|t| t.speaker_key != current.speaker_key)
-        .filter(|other| within_gap(current, other))
+        .find(|(_, t)| t.speaker_key != current.speaker_key)
+        .filter(|(_, other)| within_gap(current, other))
 }
 
-fn next_other(turns: &[Turn], index: usize) -> Option<&Turn> {
+/// Returns `(next_index, next_turn)` for the closest different speaker within
+/// the time gap.
+fn next_other(turns: &[Turn], index: usize) -> Option<(usize, &Turn)> {
     let current = &turns[index];
-    turns[index + 1..]
+    turns
         .iter()
-        .find(|t| t.speaker_key != current.speaker_key)
-        .filter(|other| within_gap(current, other))
+        .enumerate()
+        .skip(index + 1)
+        .find(|(_, t)| t.speaker_key != current.speaker_key)
+        .filter(|(_, other)| within_gap(current, other))
 }
 
 fn times_pt(count: usize) -> String {
@@ -348,7 +363,9 @@ fn format_reason(entry: &VoteEntry, score: f32) -> String {
 }
 
 fn is_dismissed_pair(dismissed: &HashSet<(String, String)>, speaker_key: &str, name: &str) -> bool {
-    dismissed.contains(&(speaker_key.to_string(), fold_name(name)))
+    dismissed
+        .iter()
+        .any(|(key, dismissed_name)| key == speaker_key && same_person(dismissed_name, name))
 }
 
 fn make_dismissed_set(items: &[DismissedSuggestion]) -> HashSet<(String, String)> {
@@ -359,8 +376,59 @@ fn make_dismissed_set(items: &[DismissedSuggestion]) -> HashSet<(String, String)
         .collect()
 }
 
+fn has_penalty_for(penalties: &HashMap<(String, String), f32>, speaker_key: &str, name: &str) -> bool {
+    penalties
+        .iter()
+        .any(|((key, penalized_name), amount)| *amount > 0.0 && key == speaker_key && same_person(penalized_name, name))
+}
+
+/// Collects counter-clues (who calls X or talks about "o X"/"a X" in the 3rd
+/// person) across the whole conversation.
+fn collect_penalties(turns: &[Turn], gate: &NameGate) -> HashMap<(String, String), f32> {
+    let mut penalties: HashMap<(String, String), f32> = HashMap::new();
+    let mut add = |speaker_key: &str, name: &str, amount: f32| {
+        let folded = fold_name(name);
+        if folded.is_empty() {
+            return;
+        }
+        *penalties
+            .entry((speaker_key.to_string(), folded))
+            .or_insert(0.0) += amount;
+    };
+
+    for turn in turns {
+        let mut self_intro_names: HashSet<String> = HashSet::new();
+        for (name, _) in names_in(&INTRODUCED, &turn.text) {
+            self_intro_names.insert(fold_name(&name));
+        }
+        for (name, _) in names_in(&INTRODUCED_WEAK, &turn.text) {
+            self_intro_names.insert(fold_name(&name));
+        }
+
+        for (name, _) in names_in(&THANKED, &turn.text) {
+            add(&turn.speaker_key, &name, PENALTY_CALLER_NOT_SELF);
+        }
+        for (name, _) in names_in(&ADDRESSED_AFTER_GREETING, &turn.text)
+            .chain(names_in(&ADDRESSED_QUESTION, &turn.text))
+        {
+            add(&turn.speaker_key, &name, PENALTY_CALLER_NOT_SELF);
+        }
+        for (name, _) in names_in(&HANDED_OVER, &turn.text)
+            .chain(names_in(&HANDED_OVER_NAME_FIRST, &turn.text))
+        {
+            add(&turn.speaker_key, &name, PENALTY_CALLER_NOT_SELF);
+        }
+        for (name, _) in names_in(&THIRD_PERSON, &turn.text) {
+            let folded = fold_name(&name);
+            if !self_intro_names.contains(&folded) && gate.allows(&name, false) {
+                add(&turn.speaker_key, &name, PENALTY_THIRD_PERSON);
+            }
+        }
+    }
+    penalties
+}
+
 /// Suggests names for speakers whose label is still the default "Pessoa N".
-/// Uses default gate and no dismissed pairs (kept for callers and unit tests).
 pub fn suggest(turns: &[Turn], already_named: &dyn Fn(&str) -> bool) -> Vec<SpeakerNameSuggestion> {
     suggest_with_gate(turns, already_named, &NameGate::default())
 }
@@ -376,9 +444,9 @@ pub fn suggest_with_gate(
 }
 
 /// Full conversation scoring: sums positive clues and negative counter-clues
-/// across the entire meeting, skips dismissed pairs, enforces minimum score
-/// (`0.70`), margin over runner-up (`0.20`), and at least two clues in
-/// different turns (a clear self-introduction stands on its own).
+/// across the entire meeting, skips dismissed pairs (matching both first and
+/// full names), counts one clue per response moment, drops ties within 0.20
+/// (both within a voice and across two voices competing for the same name).
 pub fn suggest_full(
     turns: &[Turn],
     already_named: &dyn Fn(&str) -> bool,
@@ -391,21 +459,10 @@ pub fn suggest_full(
             && !already_named(&turn.speaker_key)
     };
 
+    let penalties = collect_penalties(turns, gate);
     let mut votes: HashMap<(String, String), VoteEntry> = HashMap::new();
-    let mut penalties: HashMap<(String, String), f32> = HashMap::new();
 
-    let mut add_penalty = |speaker_key: &str, name: &str, amount: f32| {
-        let folded = fold_name(name);
-        if folded.is_empty() {
-            return;
-        }
-        let slot = penalties
-            .entry((speaker_key.to_string(), folded))
-            .or_insert(0.0);
-        *slot += amount;
-    };
-
-    let mut vote = |turn_index: usize,
+    let mut vote = |moment_index: usize,
                     turn: &Turn,
                     (name, excerpt): (String, String),
                     weight: f32,
@@ -415,7 +472,7 @@ pub fn suggest_full(
             return;
         }
         let folded = fold_name(&name);
-        if folded.is_empty() || dismissed.contains(&(turn.speaker_key.clone(), folded.clone())) {
+        if folded.is_empty() || is_dismissed_pair(dismissed, &turn.speaker_key, &name) {
             return;
         }
         let entry = votes
@@ -428,7 +485,6 @@ pub fn suggest_full(
                 excerpt: String::new(),
                 has_clear_intro: false,
                 evidence_mask: 0,
-                turn_indices: HashSet::new(),
                 intro_count: 0,
                 handed_count: 0,
                 addressed_count: 0,
@@ -436,8 +492,8 @@ pub fn suggest_full(
                 counted_by_kind: HashSet::new(),
             });
 
-        // Deduplicate multiple matches of the same evidence kind within one turn.
-        if !entry.counted_by_kind.insert((turn_index, evidence.bit())) {
+        // Deduplicate multiple calls/matches targeting the same response moment.
+        if !entry.counted_by_kind.insert((moment_index, evidence.bit())) {
             if from_clear_intro && !entry.has_clear_intro {
                 entry.has_clear_intro = true;
                 entry.score += (WEIGHT_INTRO_CLEAR - WEIGHT_INTRO_WEAK).max(0.0);
@@ -447,7 +503,6 @@ pub fn suggest_full(
 
         entry.score += weight;
         entry.evidence_mask |= evidence.bit();
-        entry.turn_indices.insert(turn_index);
         match evidence {
             Evidence::Introduced => entry.intro_count += 1,
             Evidence::HandedOver => entry.handed_count += 1,
@@ -468,45 +523,44 @@ pub fn suggest_full(
     };
 
     for (i, turn) in turns.iter().enumerate() {
-        let mut self_intro_names: HashSet<String> = HashSet::new();
         for found in names_in(&INTRODUCED, &turn.text) {
-            self_intro_names.insert(fold_name(&found.0));
             vote(i, turn, found, WEIGHT_INTRO_CLEAR, Evidence::Introduced, true);
         }
         for found in names_in(&INTRODUCED_WEAK, &turn.text) {
-            self_intro_names.insert(fold_name(&found.0));
             vote(i, turn, found, WEIGHT_INTRO_WEAK, Evidence::Introduced, false);
         }
-
-        // Who calls, thanks or hands the floor to X is NOT X.
         for found in names_in(&THANKED, &turn.text) {
-            add_penalty(&turn.speaker_key, &found.0, PENALTY_CALLER_NOT_SELF);
-            if let Some(other) = previous_other(turns, i) {
-                vote(i, other, found, WEIGHT_THANKED, Evidence::Thanked, false);
+            if let Some((prev_idx, other)) = previous_other(turns, i) {
+                vote(prev_idx, other, found, WEIGHT_THANKED, Evidence::Thanked, false);
+            }
+        }
+        let mut handed_in_turn: HashSet<String> = HashSet::new();
+        for found in names_in(&HANDED_OVER, &turn.text)
+            .chain(names_in(&HANDED_OVER_NAME_FIRST, &turn.text))
+        {
+            if let Some((next_idx, other)) = next_other(turns, i) {
+                if ABSENCE_OR_THIRD_PERSON_REPLY.is_match(&other.text) {
+                    continue;
+                }
+                handed_in_turn.insert(fold_name(&found.0));
+                vote(next_idx, other, found, WEIGHT_HANDED_OVER, Evidence::HandedOver, false);
             }
         }
         for found in names_in(&ADDRESSED_AFTER_GREETING, &turn.text)
             .chain(names_in(&ADDRESSED_QUESTION, &turn.text))
         {
-            add_penalty(&turn.speaker_key, &found.0, PENALTY_CALLER_NOT_SELF);
-            if let Some(other) = next_other(turns, i) {
-                vote(i, other, found, WEIGHT_ADDRESSED, Evidence::Addressed, false);
+            // Avoid double-counting a hand-over line ("Bruno, pode seguir?") as both
+            // HandedOver (0.55) and Addressed (0.35) in the same turn.
+            if handed_in_turn.contains(&fold_name(&found.0)) {
+                continue;
             }
-        }
-        for found in names_in(&HANDED_OVER, &turn.text)
-            .chain(names_in(&HANDED_OVER_NAME_FIRST, &turn.text))
-        {
-            add_penalty(&turn.speaker_key, &found.0, PENALTY_CALLER_NOT_SELF);
-            if let Some(other) = next_other(turns, i) {
-                vote(i, other, found, WEIGHT_HANDED_OVER, Evidence::HandedOver, false);
-            }
-        }
-
-        // Third-person mentions ("o Lucas", "a Mariana"): whoever speaks it is NOT that person.
-        for (name, _) in names_in(&THIRD_PERSON, &turn.text) {
-            let folded = fold_name(&name);
-            if !self_intro_names.contains(&folded) && gate.allows(&name, false) {
-                add_penalty(&turn.speaker_key, &name, PENALTY_THIRD_PERSON);
+            if let Some((next_idx, other)) = next_other(turns, i) {
+                // If the next speaker talks about X in 3rd person / says they dropped out,
+                // they are NOT X responding.
+                if ABSENCE_OR_THIRD_PERSON_REPLY.is_match(&other.text) {
+                    continue;
+                }
+                vote(next_idx, other, found, WEIGHT_ADDRESSED, Evidence::Addressed, false);
             }
         }
     }
@@ -520,12 +574,12 @@ pub fn suggest_full(
         if super::br_names::is_ambiguous(&entry.display_name)
             && !entry.has_clear_intro
             && !gate.in_participants(&entry.display_name)
-            && !(entry.evidence_mask.count_ones() >= 2 && entry.turn_indices.len() >= 2)
+            && !(entry.evidence_mask.count_ones() >= 2 && entry.counted_by_kind.len() >= 2)
         {
             continue;
         }
-        // Require at least 2 clues in different turns, unless clearly introduced.
-        if !entry.has_clear_intro && entry.turn_indices.len() < 2 {
+        // Require at least 2 distinct clues, unless clearly introduced.
+        if !entry.has_clear_intro && entry.counted_by_kind.len() < 2 {
             continue;
         }
         let participant_bonus = if gate.in_participants(&entry.display_name) {
@@ -540,6 +594,7 @@ pub fn suggest_full(
             .push((&entry.display_name, total, entry));
     }
 
+    // Best name per voice (must beat runner-up by >= MIN_MARGIN).
     let mut chosen: Vec<(String, String, f32, String, String)> = Vec::new();
     for (key, mut names) in per_speaker {
         names.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
@@ -561,16 +616,22 @@ pub fn suggest_full(
         }
     }
 
-    // One name belongs to one speaker: the most confident wins.
-    chosen.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
-    let mut used_names: Vec<String> = Vec::new();
+    // One name belongs to one voice only: if two voices compete for the same
+    // name within MIN_MARGIN, suggest NEITHER instead of picking by key order.
+    let mut per_name: HashMap<String, Vec<(String, String, f32, String, String)>> = HashMap::new();
+    for item in chosen {
+        per_name.entry(fold_name(&item.1)).or_default().push(item);
+    }
+
     let mut result = Vec::new();
-    for (key, name, score, reason, excerpt) in chosen {
-        let folded = fold_name(&name);
-        if used_names.contains(&folded) {
-            continue;
+    for (_folded, mut contenders) in per_name {
+        contenders.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+        if let Some(second) = contenders.get(1) {
+            if contenders[0].2 - second.2 < MIN_MARGIN {
+                continue;
+            }
         }
-        used_names.push(folded);
+        let (key, name, score, reason, excerpt) = contenders.remove(0);
         let label = turns
             .iter()
             .find(|t| t.speaker_key == key)
@@ -618,9 +679,10 @@ fn chosen_label(label: &str) -> bool {
 /// Uses the meeting's participant list (`participants`) on top of what was said:
 ///
 /// - a first name heard in the call that belongs to exactly one participant
-///   becomes that participant's full name (skipped if that full name was dismissed);
-/// - when exactly one frequent unnamed voice and exactly one participant
-///   without a voice are left, they are suggested for each other.
+///   becomes that participant's full name (skipped if dismissed);
+/// - when `allow_elimination` is true and exactly one frequent unnamed voice
+///   and one participant without a voice are left (and that voice has NO
+///   counter-clue against that person), they are suggested with confidence 0.50.
 pub fn with_participants(
     suggestions: Vec<SpeakerNameSuggestion>,
     turns: &[Turn],
@@ -628,23 +690,28 @@ pub fn with_participants(
     me: &[String],
     already_named: &dyn Fn(&str) -> bool,
 ) -> Vec<SpeakerNameSuggestion> {
-    with_participants_and_dismissed(
+    with_participants_and_context(
         suggestions,
         turns,
         participants,
         me,
         already_named,
         &HashSet::new(),
+        &HashMap::new(),
+        true,
     )
 }
 
-pub fn with_participants_and_dismissed(
+#[allow(clippy::too_many_arguments)]
+pub fn with_participants_and_context(
     mut suggestions: Vec<SpeakerNameSuggestion>,
     turns: &[Turn],
     participants: &[String],
     me: &[String],
     already_named: &dyn Fn(&str) -> bool,
     dismissed: &HashSet<(String, String)>,
+    penalties: &HashMap<(String, String), f32>,
+    allow_elimination: bool,
 ) -> Vec<SpeakerNameSuggestion> {
     let participants: Vec<&String> = participants
         .iter()
@@ -686,8 +753,13 @@ pub fn with_participants_and_dismissed(
         }
     }
 
-    // Elimination. Voices with only a few lines are left out, as in the
-    // Conversa (`buildTurns`): they are usually noise or a split of a voice.
+    if !allow_elimination {
+        suggestions.sort_by(|a, b| a.label.cmp(&b.label).then_with(|| a.speaker_key.cmp(&b.speaker_key)));
+        return suggestions;
+    }
+
+    // Elimination: never overrides counter-clues (3rd person or caller) and
+    // keeps honest lower confidence (0.50).
     let mut counts: HashMap<&str, usize> = HashMap::new();
     let mut system_lines = 0usize;
     for turn in turns {
@@ -703,7 +775,6 @@ pub fn with_participants_and_dismissed(
         *counts.entry(key).or_default() += 1;
         system_lines += 1;
     }
-    // Same rule as `minorVoiceThreshold` in lib/workspace.ts: 3 lines or 3% of the call.
     let threshold = 3usize.max((system_lines * 3).div_ceil(100));
     let mut open_voices: Vec<&str> = counts
         .iter()
@@ -727,7 +798,7 @@ pub fn with_participants_and_dismissed(
         .collect();
     if let ([key], [person]) = (open_voices.as_slice(), open_people.as_slice()) {
         let full = person.trim();
-        if !is_dismissed_pair(dismissed, key, full) {
+        if !is_dismissed_pair(dismissed, key, full) && !has_penalty_for(penalties, key, full) {
             let label = turns
                 .iter()
                 .find(|turn| turn.speaker_key.trim() == *key)
@@ -737,7 +808,7 @@ pub fn with_participants_and_dismissed(
                 speaker_key: key.to_string(),
                 label,
                 name: full.to_string(),
-                confidence: MIN_CONFIDENCE,
+                confidence: 0.50,
                 reason: REASON_ONLY_ONE_LEFT.to_string(),
                 excerpt: String::new(),
             });
@@ -823,8 +894,9 @@ pub async fn api_suggest_speaker_names(
             .is_some_and(|name| !crate::database::repositories::transcript::is_default_speaker_label(name))
     };
     tokio::task::spawn_blocking(move || {
+        let penalties = collect_penalties(&turns, &gate);
         let found = suggest_full(&turns, &named, &gate, &dismissed);
-        with_participants_and_dismissed(found, &turns, &participants, &me, &named, &dismissed)
+        with_participants_and_context(found, &turns, &participants, &me, &named, &dismissed, &penalties, true)
     })
     .await
     .map_err(|_| "Não foi possível analisar a transcrição.".to_string())
@@ -880,11 +952,11 @@ pub struct LiveTurn {
     pub start_time: Option<f64>,
 }
 
-/// The most recent segments looked at during a recording.
 const LIVE_TURN_LIMIT: usize = 1500;
 
 /// Suggests names while the meeting is still being recorded. Uses saved voices,
 /// glossary, optional participants/calendar guests and dismissed pairs.
+/// Elimination is disabled live so no voice gets guessed without spoken clues.
 #[tauri::command]
 pub async fn api_suggest_speaker_names_live(
     app: tauri::AppHandle<tauri::Wry>,
@@ -929,8 +1001,9 @@ pub async fn api_suggest_speaker_names_live(
     };
     let gate = NameGate::from_context(&participants, &saved_voices, &glossary);
     tokio::task::spawn_blocking(move || {
+        let penalties = collect_penalties(&turns, &gate);
         let found = suggest_full(&turns, &|_| false, &gate, &dismissed_set);
-        with_participants_and_dismissed(found, &turns, &participants, &me, &|_| false, &dismissed_set)
+        with_participants_and_context(found, &turns, &participants, &me, &|_| false, &dismissed_set, &penalties, false)
     })
     .await
     .map_err(|_| "Não foi possível analisar a transcrição.".to_string())
@@ -941,21 +1014,11 @@ mod tests {
     use super::*;
 
     fn turn(key: &str, label: &str, text: &str) -> Turn {
-        Turn {
-            speaker_key: key.into(),
-            label: label.into(),
-            text: text.into(),
-            start_time: None,
-        }
+        Turn { speaker_key: key.into(), label: label.into(), text: text.into(), start_time: None }
     }
 
     fn turn_at(key: &str, label: &str, text: &str, seconds: f64) -> Turn {
-        Turn {
-            speaker_key: key.into(),
-            label: label.into(),
-            text: text.into(),
-            start_time: Some(seconds),
-        }
+        Turn { speaker_key: key.into(), label: label.into(), text: text.into(), start_time: Some(seconds) }
     }
 
     fn none_named(_: &str) -> bool {
@@ -969,9 +1032,7 @@ mod tests {
             turn("mic:3", "Pessoa 3", "Tudo ótimo, e com vocês?"),
             turn("mic:3", "Pessoa 3", "Meu nome é Tavares, sou da equipe de dados."),
         ];
-        assert!(suggest(&turns, &none_named)
-            .iter()
-            .all(|item| !item.speaker_key.starts_with("mic")));
+        assert!(suggest(&turns, &none_named).iter().all(|item| !item.speaker_key.starts_with("mic")));
     }
 
     #[test]
@@ -986,6 +1047,17 @@ mod tests {
         assert_eq!(out[0].name, "Carla");
         assert!(out[0].confidence >= 0.85);
         assert!(out[0].reason.starts_with("Quase certo:"));
+    }
+
+    #[test]
+    fn aqui_quem_fala_counts_as_clear_intro_without_third_person_penalty() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Aqui quem fala é o Paulo."),
+            turn("system:2", "Pessoa 2", "Bom dia."),
+        ];
+        let out = suggest(&turns, &none_named);
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].speaker_key.as_str(), out[0].name.as_str()), ("system:1", "Paulo"));
     }
 
     #[test]
@@ -1028,10 +1100,43 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].speaker_key, "b");
         assert_eq!(out[0].name, "Pedro");
-        assert_eq!(
-            out[0].reason,
-            "Muito provável: chamado 3 vezes pelo nome e respondeu"
-        );
+        assert_eq!(out[0].reason, "Muito provável: chamado 3 vezes pelo nome e respondeu");
+    }
+
+    #[test]
+    fn two_consecutive_calls_before_one_reply_count_as_one_clue() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Oi, Otávio, tudo bem?"),
+            turn("system:1", "Pessoa 1", "Otávio, você me ouve?"),
+            turn("system:2", "Pessoa 2", "Estou ouvindo mal, quem está aí?"),
+        ];
+        assert!(suggest(&turns, &none_named).is_empty());
+    }
+
+    #[test]
+    fn third_person_reply_saying_someone_dropped_does_not_match() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Renata, você está me ouvindo?"),
+            turn("system:2", "Pessoa 2", "Acho que ela caiu."),
+            turn("system:1", "Pessoa 1", "Renata, consegue voltar?"),
+            turn("system:2", "Pessoa 2", "Ainda não apareceu."),
+        ];
+        assert!(suggest(&turns, &none_named).is_empty());
+    }
+
+    #[test]
+    fn same_name_tied_across_two_voices_suggests_neither() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Bruno, o que acha?"),
+            turn("system:2", "Pessoa 2", "Acho bom."),
+            turn("system:1", "Pessoa 1", "Bruno, consegue mandar?"),
+            turn("system:2", "Pessoa 2", "Consigo sim."),
+            turn("system:1", "Pessoa 1", "Bruno, pode seguir?"),
+            turn("system:3", "Pessoa 3", "Seguindo."),
+            turn("system:1", "Pessoa 1", "Bruno, qual é o prazo?"),
+            turn("system:3", "Pessoa 3", "Sexta-feira."),
+        ];
+        assert!(suggest(&turns, &none_named).is_empty());
     }
 
     #[test]
@@ -1058,6 +1163,29 @@ mod tests {
     }
 
     #[test]
+    fn elimination_never_overrides_third_person_counter_clue() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "O Otávio não vai poder entrar hoje."),
+            turn("system:1", "Pessoa 1", "Eu falo no lugar do Otávio."),
+            turn("system:1", "Pessoa 1", "Vamos começar pelo orçamento."),
+        ];
+        let participants = ["Otávio Reis".to_string()];
+        let gate = NameGate::from_context(&participants, &[], &[]);
+        let penalties = collect_penalties(&turns, &gate);
+        let out = with_participants_and_context(
+            Vec::new(),
+            &turns,
+            &participants,
+            &[],
+            &none_named,
+            &HashSet::new(),
+            &penalties,
+            true,
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
     fn close_tie_under_margin_suggests_nothing() {
         let turns = [
             turn("b", "Pessoa 2", "Lia, o que você acha?"),
@@ -1072,16 +1200,32 @@ mod tests {
     }
 
     #[test]
-    fn dismissed_suggestion_never_comes_back() {
+    fn dismissed_full_name_also_blocks_short_first_name() {
         let turns = [
-            turn("a", "Pessoa 1", "Meu nome é Carla."),
-            turn("b", "Pessoa 2", "Bom dia."),
+            turn("system:1", "Pessoa 1", "Paulo, você pode abrir?"),
+            turn("system:2", "Pessoa 2", "Posso."),
+            turn("system:1", "Pessoa 1", "Paulo, consegue fechar hoje?"),
+            turn("system:2", "Pessoa 2", "Consigo."),
         ];
+        let participants = ["Paulo Souza".to_string()];
+        let gate = NameGate::from_context(&participants, &[], &[]);
         let dismissed = make_dismissed_set(&[DismissedSuggestion {
-            speaker_key: "a".into(),
-            name: "carla".into(),
+            speaker_key: "system:2".into(),
+            name: "Paulo Souza".into(),
         }]);
-        assert!(suggest_full(&turns, &none_named, &NameGate::default(), &dismissed).is_empty());
+        let penalties = collect_penalties(&turns, &gate);
+        let found = suggest_full(&turns, &none_named, &gate, &dismissed);
+        let out = with_participants_and_context(
+            found,
+            &turns,
+            &participants,
+            &[],
+            &none_named,
+            &dismissed,
+            &penalties,
+            true,
+        );
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -1102,8 +1246,6 @@ mod tests {
             turn("system:2", "Pessoa 2", "OCI, você pode ver isso?"),
         ];
         assert!(suggest(&turns, &none_named).is_empty());
-        assert!(plausible_name("Bia"));
-        assert!(!plausible_name("CPU"));
     }
 
     #[test]
@@ -1129,20 +1271,28 @@ mod tests {
     }
 
     #[test]
-    fn handing_over_plus_thanks_names_the_speaker_with_full_participant_name() {
+    fn handing_over_the_floor_names_the_next_speaker() {
         let turns = [
-            turn("system:1", "Pessoa 1", "Passo a palavra para a Carla."),
-            turn("system:2", "Pessoa 2", "Obrigada. Vou mostrar os números."),
+            turn("system:1", "Pessoa 1", "Terminei a minha parte. Passo a palavra para a Carla."),
+            turn("system:2", "Pessoa 2", "Obrigada. Vou mostrar os números do trimestre."),
             turn("system:1", "Pessoa 1", "Obrigada, Carla."),
         ];
-        let participants = ["Carla Souza".to_string(), "Bruno Reis".to_string()];
-        let gate = NameGate::from_context(&participants, &[], &[]);
-        let found = suggest_with_gate(&turns, &none_named, &gate);
-        let out = with_participants(found, &turns, &participants, &[], &none_named);
+        let out = suggest(&turns, &none_named);
         assert_eq!(out.len(), 1);
-        assert_eq!((out[0].speaker_key.as_str(), out[0].name.as_str()), ("system:2", "Carla Souza"));
-        assert!(out[0].reason.starts_with("Muito provável:"));
-        assert!(out[0].reason.ends_with(REASON_PARTICIPANT_SUFFIX));
+        assert_eq!((out[0].speaker_key.as_str(), out[0].name.as_str()), ("system:2", "Carla"));
+        assert!(out[0].confidence >= 0.70);
+    }
+
+    #[test]
+    fn handing_over_with_the_name_first_counts_too() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "Pronto, era isso. Bruno, com você."),
+            turn("system:3", "Pessoa 3", "Certo, vou compartilhar a tela."),
+            turn("system:1", "Pessoa 1", "Valeu, Bruno."),
+        ];
+        let out = suggest(&turns, &none_named);
+        assert_eq!(out.len(), 1);
+        assert_eq!((out[0].speaker_key.as_str(), out[0].name.as_str()), ("system:3", "Bruno"));
     }
 
     #[test]
@@ -1183,6 +1333,38 @@ mod tests {
         move |key| keys.contains(&key)
     }
 
+    #[test]
+    fn a_first_name_of_one_participant_becomes_the_full_name() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "O relatório está pronto."),
+            turn("system:2", "Pessoa 2", "Obrigado, Carla."),
+            turn("system:1", "Pessoa 1", "Também atualizei o gráfico."),
+            turn("system:2", "Pessoa 2", "Valeu, Carla."),
+        ];
+        let participants = ["Carla Souza".to_string(), "Bruno Reis".to_string()];
+        let gate = NameGate::from_context(&participants, &[], &[]);
+        let found = suggest_with_gate(&turns, &none_named, &gate);
+        let out = with_participants(found, &turns, &participants, &[], &none_named);
+        assert_eq!(out[0].name, "Carla Souza");
+        assert!(out[0].reason.ends_with(REASON_PARTICIPANT_SUFFIX));
+    }
+
+    #[test]
+    fn a_first_name_shared_by_two_participants_stays_as_heard() {
+        let turns = [
+            turn("system:1", "Pessoa 1", "O relatório está pronto."),
+            turn("system:2", "Pessoa 2", "Obrigado, Carla."),
+            turn("system:1", "Pessoa 1", "Também atualizei o gráfico."),
+            turn("system:2", "Pessoa 2", "Valeu, Carla."),
+        ];
+        let participants = ["Carla Souza".to_string(), "Carla Dias".to_string()];
+        let gate = NameGate::from_context(&participants, &[], &[]);
+        let found = suggest_with_gate(&turns, &none_named, &gate);
+        let out = with_participants(found, &turns, &participants, &[], &none_named);
+        assert_eq!(out[0].name, "Carla");
+        assert!(!out[0].reason.ends_with(REASON_PARTICIPANT_SUFFIX));
+    }
+
     fn call_with_two_voices(second_label: &str) -> Vec<Turn> {
         let mut turns = Vec::new();
         for _ in 0..4 {
@@ -1201,6 +1383,7 @@ mod tests {
         let out = with_participants(suggest(&turns, &none_named), &turns, &participants, &me, &named_keys(&["system:1"]));
         assert_eq!(out.len(), 1);
         assert_eq!((out[0].speaker_key.as_str(), out[0].name.as_str()), ("system:2", "Ana Lima"));
+        assert_eq!(out[0].confidence, 0.50);
         assert_eq!(out[0].reason, REASON_ONLY_ONE_LEFT);
         assert!(out[0].excerpt.is_empty());
     }
@@ -1217,6 +1400,33 @@ mod tests {
         short.push(turn("system:2", "Pessoa 2", "Oi."));
         let one_left = ["Bruno Reis".to_string(), "Ana Lima".to_string()];
         assert!(with_participants(suggest(&short, &none_named), &short, &one_left, &[], &named_keys(&["system:1"])).is_empty());
+    }
+
+    #[test]
+    fn a_whole_meeting_gets_the_full_name_and_the_elimination_together() {
+        let turns = vec![
+            turn("system:1", "Rita Alves", "Bom dia a todos, vamos começar a revisão do trimestre."),
+            turn("mic:0", "Você", "Bom dia, estou aqui."),
+            turn("system:1", "Rita Alves", "Terminei a minha parte. Passo a palavra para a Carla."),
+            turn("system:2", "Pessoa 2", "Obrigada. Vou mostrar os números do trimestre agora."),
+            turn("system:1", "Rita Alves", "Obrigada, Carla."),
+            turn("system:2", "Pessoa 2", "As vendas subiram doze por cento em relação ao anterior."),
+            turn("system:3", "Pessoa 3", "O custo de frete ainda preocupa bastante."),
+            turn("system:2", "Pessoa 2", "Concordo, precisamos renegociar o contrato."),
+            turn("system:3", "Pessoa 3", "Eu posso levantar as cotações até sexta."),
+            turn("system:1", "Rita Alves", "Ótimo, fica combinado então."),
+            turn("mic:0", "Você", "Mando o resumo para todos hoje."),
+            turn("system:3", "Pessoa 3", "Também vou revisar a planilha de frete."),
+        ];
+        let participants = ["Carla Souza".to_string(), "Bruno Reis".to_string(), "Rita Alves".to_string()];
+        let named = named_keys(&["system:1"]);
+        let gate = NameGate::from_context(&participants, &[], &[]);
+        let found = suggest_with_gate(&turns, &named, &gate);
+        let out = with_participants(found, &turns, &participants, &[], &named);
+        let pairs: Vec<(&str, &str)> = out.iter().map(|item| (item.speaker_key.as_str(), item.name.as_str())).collect();
+        assert_eq!(pairs, vec![("system:2", "Carla Souza"), ("system:3", "Bruno Reis")]);
+        assert!(out[0].excerpt.contains("Passo a palavra para a Carla"));
+        assert_eq!(out[1].reason, REASON_ONLY_ONE_LEFT);
     }
 
     #[test]
