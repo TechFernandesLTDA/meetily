@@ -412,7 +412,7 @@ impl WhisperEngine {
                     // let _suppressor = crate::whisper_engine::StderrSuppressor::new();
 
                     // Load whisper context with hardware-optimized parameters
-                    WhisperContext::new_with_params(&model_info.path.to_string_lossy(), context_param)
+                    WhisperContext::new_with_params(&model_info.path, context_param)
                         .map_err(|e| anyhow!("Failed to load model {}: {}", model_name, e))?
                     // Suppressor dropped here, stderr restored
                 };
@@ -654,10 +654,13 @@ impl WhisperEngine {
         let end_of_text = ctx.token_eot();
         let mut probabilities = Vec::new();
         for segment in 0..num_segments {
-            for token in 0..state.full_n_tokens(segment).unwrap_or(0) {
-                if let Ok(data) = state.full_get_token_data(segment, token) {
-                    if data.id < end_of_text {
-                        probabilities.push(data.p);
+            if let Some(seg) = state.get_segment(segment) {
+                for token in 0..seg.n_tokens() {
+                    if let Some(tok) = seg.get_token(token) {
+                        let data = tok.token_data();
+                        if data.id < end_of_text {
+                            probabilities.push(data.p);
+                        }
                     }
                 }
             }
@@ -715,7 +718,7 @@ impl WhisperEngine {
 
         // Additional suppression to reduce C library verbosity
         params.set_suppress_blank(true);
-        params.set_suppress_non_speech_tokens(true);
+        params.set_suppress_nst(true);
         params.set_temperature(adaptive_config.temperature);
         params.set_max_initial_ts(1.0);
         params.set_entropy_thold(2.4);
@@ -746,15 +749,21 @@ impl WhisperEngine {
             (num_segments, state)
             // Suppressor dropped here, stderr restored
         };
-        let num_segments = num_segments?;
-        let transcript = Self::join_segments((0..num_segments).filter_map(|i| state.full_get_segment_text_lossy(i).ok()));
+        let transcript = Self::join_segments((0..num_segments).filter_map(|i| {
+            state
+                .get_segment(i)?
+                .to_str_lossy()
+                .ok()
+                .map(|s| s.into_owned())
+        }));
         let confidence = mean_token_probability(Self::text_token_probabilities(ctx, &state, num_segments));
 
-        let language = state
-            .full_lang_id_from_state()
-            .ok()
-            .and_then(whisper_rs::get_lang_str)
-            .map(str::to_string);
+        let lang_id = state.full_lang_id_from_state();
+        let language = if lang_id >= 0 {
+            whisper_rs::get_lang_str(lang_id).map(str::to_string)
+        } else {
+            None
+        };
 
         self.checkin_state(state);
 
@@ -790,7 +799,7 @@ impl WhisperEngine {
         params.set_print_realtime(false);
         params.set_print_timestamps(false);
         params.set_suppress_blank(true);
-        params.set_suppress_non_speech_tokens(true);
+        params.set_suppress_nst(true);
         params.set_temperature(adaptive_config.temperature);
         params.set_max_initial_ts(1.0);
         params.set_entropy_thold(2.4);
@@ -804,8 +813,14 @@ impl WhisperEngine {
 
         let mut state = self.checkout_state(ctx)?;
         state.full(params, &audio_data)?;
-        let num_segments = state.full_n_segments()?;
-        let transcript = Self::join_segments((0..num_segments).filter_map(|i| state.full_get_segment_text_lossy(i).ok()));
+        let num_segments = state.full_n_segments();
+        let transcript = Self::join_segments((0..num_segments).filter_map(|i| {
+            state
+                .get_segment(i)?
+                .to_str_lossy()
+                .ok()
+                .map(|s| s.into_owned())
+        }));
         let confidence = mean_token_probability(Self::text_token_probabilities(ctx, &state, num_segments));
 
         self.checkin_state(state);
