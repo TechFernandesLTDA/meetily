@@ -1,5 +1,7 @@
 # Investigação: ler participantes, quem fala e legendas no Teams e Zoom (macOS)
 
+> **Status: Parte 4 continua aberta.** Nenhuma reunião de teste foi aberta neste Mac, então **nenhum item abaixo tem prova ao vivo ainda**. O próximo passo é rodar o roteiro da seção 3 numa reunião fictícia.
+
 Data da investigação: **30/12/2026**
 Ambiente: **macOS 27.3.1** (build `26C91`), com `Accessibility Inspector.app` disponível em `/Applications/Xcode.app/Contents/Applications/Accessibility Inspector.app`.
 
@@ -14,29 +16,35 @@ Ambiente: **macOS 27.3.1** (build `26C91`), com `Accessibility Inspector.app` di
 
 Checagem estrutural de Acessibilidade (sem ler nenhum texto, título ou nome):
 - `osascript -e 'tell application "System Events" to return UI elements enabled'` → **`true`**
-- Consulta somente à contagem de janelas de `MSTeams` via `System Events` → **`windows=0`** (nenhuma janela de reunião de teste estava aberta no momento).
+- Consulta somente à contagem de janelas de `MSTeams` via `System Events` → **`windows=0`** (não havia janela de reunião aberta no momento; esse resultado **não** testa como o Teams se comporta quando minimizado durante uma reunião).
 
-## 2. Veredito por item
+## 2. Veredito por item (separando o que foi visto do que é relato de terceiros)
 
-Como nenhuma reunião de teste estava aberta (com nomes inventados), os itens ao vivo ficam marcados com **o que é possível confirmar sem reunião aberta** e **o que ainda precisa de validação ao vivo no Inspetor de Acessibilidade**:
+Como nenhuma reunião de teste estava aberta (com nomes inventados), **todos os itens abaixo estão não testados neste Mac**.
 
-| App | Informação | Resultado | Detalhe |
+| App | Informação | Resultado neste Mac | Relato de terceiros (ainda sem prova aqui) |
 | --- | --- | --- | --- |
-| **Teams (novo)** | Lista de participantes | **Incerto / instável (precisa testar em reunião fictícia)** | O Teams novo roda em `Microsoft Edge WebView2` (`EBWebView`). Sem `AXEnhancedUserInterface` ativado, a árvore `AXUIElement` costuma ficar enxuta ou só aparecer com o painel *Pessoas* aberto; com a janela fechada/minimizada retornou `windows=0`. |
-| **Teams (novo)** | Quem está falando agora | **Não dá (relatado) — confirmar ao vivo** | O WebView2 do Teams novo normalmente não expõe o destaque visual (anel azul/roxo) como propriedade acessível estável para outro processo ler continuamente. |
-| **Teams (novo)** | Legendas ao vivo (`"Nome: texto"`) | **Incerto (precisa testar em reunião fictícia)** | As legendas só aparecem na tela quando ligadas pelo usuário. No DOM/WebView elas mudam com frequência; falta confirmar no Inspetor de Acessibilidade se os nós de texto ficam acessíveis com nome e frase separados e sem travar a UI. |
-| **Zoom** | Lista de participantes | **Incerto (precisa testar com Zoom aberto)** | No Zoom nativo do macOS, a lista costuma ficar exposta apenas quando o painel *Participantes* está visível. O app não estava rodando nesta verificação. |
-| **Zoom** | Quem está falando agora | **Incerto / limitado** | Mesmo com o app aberto, a indicação de locutor ativo no macOS costuma ser um ícone/borda visual sem rótulo acessível confiável em todos os modos de exibição (Galeria vs. Locutor). |
+| **Teams (novo)** | Lista de participantes | **Não testado** | Relatos indicam que, por rodar em WebView2 (`EBWebView`), a árvore `AXUIElement` é instável e costuma depender do painel *Pessoas* estar aberto (e às vezes de `AXEnhancedUserInterface`). |
+| **Teams (novo)** | Quem está falando agora | **Não testado** | Relatos indicam que o destaque visual de quem fala costuma não aparecer como propriedade acessível estável para outro processo. |
+| **Teams (novo)** | Legendas ao vivo (`"Nome: texto"`) | **Não testado** | Só aparecem quando ligadas pelo usuário; falta confirmar ao vivo se nome e texto ficam acessíveis e separados no `AXUIElement`. |
+| **Zoom** | Lista de participantes | **Não testado** | O app não estava rodando nesta verificação; relatos indicam que a lista costuma depender do painel *Participantes* aberto. |
+| **Zoom** | Quem está falando agora | **Não testado** | Relatos indicam que o destaque de locutor ativo no macOS varia por modo de exibição (Galeria vs. Locutor) e pode não ter rótulo acessível confiável. |
 
 ## 3. Como validar em 5 minutos numa reunião de teste
 
 Quando houver uma reunião de teste (só você ou com nomes inventados), usando o `Accessibility Inspector.app`:
 1. Abrir uma reunião de teste no **Teams novo** com o painel *Pessoas* e as *Legendas ao vivo* ligados.
 2. Apontar o inspetor para: (a) um nome no painel *Pessoas*, (b) o contorno de quem está falando e (c) uma linha de legenda ao vivo.
-3. Anotar se `AXRole`, `AXTitle` e `AXValue` aparecem com texto legível e se continuam visíveis ao trocar de janela.
+3. Anotar se `AXRole`, `AXTitle` e `AXValue` aparecem com texto legível e se continuam visíveis ao trocar de janela ou minimizar.
 4. Repetir no **Zoom** com o painel *Participantes* aberto.
 
-## 4. Ler o texto da tela (OCR) resolveria? (análise — sem implementar)
+## 4. Permissões e OCR (análise — sem implementar)
+
+### Comparação honesta de permissões no macOS
+- **Acessibilidade (`AXUIElement`):** é uma permissão **muito ampla** — ela permite **ler e controlar qualquer app aberto no Mac**, não apenas o Teams e o Zoom. O sistema não oferece permissão por aplicativo; quem garante que só a janela do Teams ou do Zoom será lida é o próprio código do Meetily. Isso pesa bastante na decisão de pedir ou não essa permissão.
+- **Gravação de Tela (necessária para OCR):** também é uma permissão ampla (permite capturar pixels de janelas/tela), exigida se o app precisar ler texto diretamente da imagem.
+
+### OCR resolveria? (sem implementar)
 
 Em teoria, capturar a janela do Teams/Zoom e passar por OCR local (como `VNRecognizeTextRequest` da Apple):
 
@@ -46,19 +54,14 @@ Em teoria, capturar a janela do Teams/Zoom e passar por OCR local (como `VNRecog
 | Quem está falando agora | **Fraco / não confiável** | Depende de detectar cor da borda ao redor do vídeo/avatar (muda entre tema claro/escuro e entre versões do Teams/Zoom). |
 | Legendas ao vivo do Teams | **Parcialmente** | Funciona se as legendas estiverem ligadas e visíveis, mas pode gerar duplicatas, cortes de frase e custo alto de CPU/bateria se rodar continuamente. |
 
-**Riscos e desvantagens do OCR:**
-- Exige a permissão de **Gravação de Tela** do macOS (muito mais sensível que Acessibilidade).
-- Captura frames da janela (mesmo descartados da memória logo em seguida, exige comunicação transparente de privacidade).
-- Muito mais frágil a redimensionamento, tema escuro, janelas sobrepostas e uso de múltiplos monitores.
-
-**Recomendação:** não implementar OCR agora. Primeiro validar o que a árvore de Acessibilidade expõe de fato em uma reunião de teste.
+**Recomendação:** não implementar OCR agora. Primeiro validar ao vivo o que a árvore de Acessibilidade expõe em uma reunião de teste.
 
 ## 5. Por que não foi aberto protótipo de código neste PR
 
-O pedido define: *"Só faça o protótipo do que der, DESLIGADO de fábrica, em PR separado com `PRECISA DO OK DO RENAN:` no topo"*. Como não foi possível confirmar ao vivo com reunião fictícia aberta quais campos `AXUIElement` o Teams novo (`26334.2006.5488.1498`) e o Zoom (`7.2.5`) expõem de forma estável, **nenhum código de leitura de janela nem pedido de permissão de Acessibilidade foi adicionado**.
+O pedido define: *"Só faça o protótipo do que der, DESLIGADO de fábrica, em PR separado com `PRECISA DO OK DO RENAN:` no topo"*. Como nenhum item foi testado ao vivo em reunião fictícia (e qualquer protótipo de Acessibilidade exige uma permissão ampla do macOS), **nenhum código de leitura de janela nem pedido de permissão foi adicionado**.
 
 ## 6. Proposta de texto de privacidade (apenas proposta)
 
 Nenhum texto do app foi alterado. Caso um protótipo futuro seja aprovado:
 
-> **Integração opcional com janela de reunião (desligada por padrão):** se você ativar esta opção, o Meetily pede permissão de Acessibilidade do macOS apenas para ler os nomes visíveis na janela do Microsoft Teams ou do Zoom (lista de participantes e, quando ligadas, legendas ao vivo) e usá-los como pista para identificar quem fala. A leitura acontece somente no seu computador: nenhuma imagem da tela é gravada em disco e nenhum dado é enviado para fora.
+> **Integração opcional com janela de reunião (desligada por padrão):** se você ativar esta opção, o Meetily pede a permissão de Acessibilidade do macOS. Essa permissão do sistema é ampla (não pode ser limitada a um app só pelo macOS), mas o próprio Meetily restringe a leitura às janelas do Microsoft Teams ou do Zoom: lista de participantes e, se as legendas ao vivo estiverem ligadas, o texto exibido nas legendas (**incluindo as falas**, não só os nomes). A leitura acontece somente no seu computador e nenhuma imagem da tela é gravada em disco. Se os nomes identificados entrarem na transcrição e você escolher um provedor de resumo na nuvem, eles irão junto no texto enviado ao provedor que você escolheu.
