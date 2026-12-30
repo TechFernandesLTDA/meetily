@@ -190,6 +190,8 @@ struct AudioMixerRingBuffer {
     #[cfg(not(target_os = "linux"))]
     timeline_origin_samples: Option<u64>,
     #[cfg(not(target_os = "linux"))]
+    common_stall_shift_samples: u64,
+    #[cfg(not(target_os = "linux"))]
     emitted_samples: u64,
     #[cfg(not(target_os = "linux"))]
     mic_pending_gap: Option<PendingGap>,
@@ -260,6 +262,8 @@ impl AudioMixerRingBuffer {
             #[cfg(not(target_os = "linux"))]
             timeline_origin_samples: None,
             #[cfg(not(target_os = "linux"))]
+            common_stall_shift_samples: 0,
+            #[cfg(not(target_os = "linux"))]
             emitted_samples: 0,
             #[cfg(not(target_os = "linux"))]
             mic_pending_gap: None,
@@ -285,16 +289,42 @@ impl AudioMixerRingBuffer {
         if samples.is_empty() {
             return;
         }
+        let sample_count = samples.len() as u64;
         let raw_end = (timestamp_secs.max(0.0) * self.sample_rate as f64).round() as u64;
-        let raw_start = raw_end.saturating_sub(samples.len() as u64);
+        let raw_start = raw_end.saturating_sub(sample_count);
         let origin = *self.timeline_origin_samples.get_or_insert(raw_start);
-        let chunk_end = raw_end.saturating_sub(origin);
-        let chunk_start = chunk_end.saturating_sub(samples.len() as u64);
+        let mut chunk_end = raw_end.saturating_sub(origin);
+        let mut chunk_start = chunk_end.saturating_sub(sample_count);
 
         let emitted = self.emitted_samples;
-        let max_buf = self.max_buffer_size;
         let tolerance = self.gap_tolerance_samples;
-        let confirm = self.gap_confirm_samples;
+
+        // If a confirmed common stall shifted the origin forward and delayed samples
+        // arrive later, refund the shift once covered runs past chunk_start beyond tolerance.
+        let current_covered = emitted
+            + match device_type {
+                DeviceType::Microphone => self.mic_buffer.len() as u64,
+                DeviceType::System => self.system_buffer.len() as u64,
+            };
+        let behind = current_covered.saturating_sub(chunk_start);
+        if self.common_stall_shift_samples > 0 && behind > tolerance {
+            let refund = behind.min(self.common_stall_shift_samples);
+            self.timeline_origin_samples = self
+                .timeline_origin_samples
+                .map(|o| o.saturating_sub(refund));
+            self.common_stall_shift_samples -= refund;
+            for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
+                if let Some(gap) = pending.as_mut() {
+                    gap.min_gap = gap.min_gap.saturating_add(refund);
+                    gap.first_end = gap.first_end.saturating_add(refund);
+                    gap.last_end = gap.last_end.saturating_add(refund);
+                }
+            }
+            let new_origin = self.timeline_origin_samples.unwrap_or(0);
+            chunk_end = raw_end.saturating_sub(new_origin);
+            chunk_start = chunk_end.saturating_sub(sample_count);
+        }
+
         let (buffer, seen, paused, pending_gap) = match device_type {
             DeviceType::Microphone => (
                 &mut self.mic_buffer,
@@ -318,16 +348,6 @@ impl AudioMixerRingBuffer {
             pending.last_end = pending.last_end.max(chunk_end);
             if pending.min_gap <= tolerance {
                 *pending_gap = None;
-            } else if pending.last_end.saturating_sub(pending.first_end) >= confirm {
-                // Real gap persisted across normal pacing; insert silence right before the post-gap chunk.
-                let confirmed = pending_gap.take().unwrap();
-                let insert_at = confirmed.offset.min(buffer.len());
-                let pad = (confirmed.min_gap as usize).min(max_buf.saturating_sub(buffer.len()));
-                if pad > 0 {
-                    let tail: Vec<f32> = buffer.drain(insert_at..).collect();
-                    buffer.extend(std::iter::repeat(0.0).take(pad));
-                    buffer.extend(tail);
-                }
             }
         } else if gap > tolerance {
             *pending_gap = Some(PendingGap {
@@ -342,7 +362,41 @@ impl AudioMixerRingBuffer {
         buffer.extend(samples);
 
         self.absorb_common_stall();
+        self.confirm_pending_gap(DeviceType::Microphone);
+        self.confirm_pending_gap(DeviceType::System);
         self.trim_overflow();
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn confirm_pending_gap(&mut self, device_type: DeviceType) {
+        let other_has_pending = match device_type {
+            DeviceType::Microphone => self.system_pending_gap.is_some(),
+            DeviceType::System => self.mic_pending_gap.is_some(),
+        };
+        if other_has_pending {
+            // Wait until both streams confirm or cancel so a shared stall is absorbed first.
+            return;
+        }
+        let max_buf = self.max_buffer_size;
+        let confirm = self.gap_confirm_samples;
+        let (buffer, pending_gap) = match device_type {
+            DeviceType::Microphone => (&mut self.mic_buffer, &mut self.mic_pending_gap),
+            DeviceType::System => (&mut self.system_buffer, &mut self.system_pending_gap),
+        };
+        let ready = pending_gap
+            .as_ref()
+            .is_some_and(|pending| pending.last_end.saturating_sub(pending.first_end) >= confirm);
+        if ready {
+            // Real gap persisted across normal pacing; insert silence right before the post-gap chunk.
+            let confirmed = pending_gap.take().unwrap();
+            let insert_at = confirmed.offset.min(buffer.len());
+            let pad = (confirmed.min_gap as usize).min(max_buf.saturating_sub(buffer.len()));
+            if pad > 0 {
+                let tail: Vec<f32> = buffer.drain(insert_at..).collect();
+                buffer.extend(std::iter::repeat(0.0).take(pad));
+                buffer.extend(tail);
+            }
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -350,15 +404,22 @@ impl AudioMixerRingBuffer {
         let (Some(mic_gap), Some(sys_gap)) = (self.mic_pending_gap, self.system_pending_gap) else {
             return;
         };
+        let confirm = self.gap_confirm_samples;
+        let both_persisted = mic_gap.last_end.saturating_sub(mic_gap.first_end) >= confirm
+            && sys_gap.last_end.saturating_sub(sys_gap.first_end) >= confirm;
+        if !both_persisted {
+            return;
+        }
         let shift = mic_gap.min_gap.min(sys_gap.min_gap);
         if shift <= self.gap_tolerance_samples {
             return;
         }
-        // Both streams jumped forward together (e.g. process/CPU stall or sleep):
-        // shift the timeline origin instead of injecting silence into both tracks.
+        // Both streams jumped forward together and persisted past confirm (e.g. process/CPU stall
+        // with dropped audio): shift the timeline origin instead of injecting silence into both tracks.
         self.timeline_origin_samples = self
             .timeline_origin_samples
             .map(|origin| origin.saturating_add(shift));
+        self.common_stall_shift_samples = self.common_stall_shift_samples.saturating_add(shift);
         let tolerance = self.gap_tolerance_samples;
         for pending in [&mut self.mic_pending_gap, &mut self.system_pending_gap] {
             if let Some(gap) = pending.as_mut() {
@@ -548,12 +609,14 @@ impl AudioMixerRingBuffer {
             {
                 self.mic_seen = false;
                 self.mic_paused = true;
+                self.mic_pending_gap = None;
             }
             if self.system_buffer.len() < self.window_size_samples
                 && self.mic_buffer.len() >= lead_limit
             {
                 self.system_seen = false;
                 self.system_paused = true;
+                self.system_pending_gap = None;
             }
         }
 
@@ -2019,6 +2082,121 @@ mod policy_tests {
         assert_eq!(sys_out.len(), total_steps * step);
         assert!(ring.mic_pending_gap.is_none());
         assert!(ring.system_pending_gap.is_none());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn lossless_common_stall_followed_by_system_gap_stays_aligned() {
+        let rate = 48_000usize;
+        let step = 960usize; // 20ms
+        let max_drift = rate / 10; // 100ms
+
+        // Both immediate bursts (origin never shifts) and late bursts after >150ms
+        // (origin shifts on confirm, then refunds as delayed samples catch up).
+        for stall_ms in [300usize, 900, 3500] {
+            for release_delay_ticks in [0usize, 10] {
+                let stall_ticks = stall_ms / 20;
+                let stall_secs = stall_ms as f64 / 1000.0;
+                let sys_gap_ticks = 45usize; // 0.9s real gap only in system
+                let sys_gap_start = 100 + stall_ticks + release_delay_ticks + 40;
+                let sys_gap_end = sys_gap_start + sys_gap_ticks;
+                let total_ticks = sys_gap_end + 40;
+                let marker_tick = sys_gap_end + 5;
+                let marker_val = 0.77f32;
+
+                let mut ring = AudioMixerRingBuffer::new(rate as u32);
+                let mut held_mic: Vec<Vec<f32>> = Vec::new();
+                let mut held_sys: Vec<Vec<f32>> = Vec::new();
+                let mut mic_out = Vec::new();
+                let mut sys_out = Vec::new();
+                let mut saw_origin_shift = false;
+
+                let stall_start = 100usize;
+                let stall_end = stall_start + stall_ticks;
+                let release_tick = stall_end + release_delay_ticks;
+                let mut wall_extra = 0.0;
+
+                for tick in 0..total_ticks {
+                    let is_marker = tick == marker_tick;
+                    let mut mic_chunk = vec![0.1; step];
+                    let mut sys_chunk = vec![0.2; step];
+                    if is_marker {
+                        mic_chunk[0] = marker_val;
+                        sys_chunk[0] = marker_val;
+                    }
+
+                    if tick >= stall_start && tick < stall_end {
+                        held_mic.push(mic_chunk);
+                        held_sys.push(sys_chunk);
+                        continue;
+                    }
+                    if tick == stall_end {
+                        wall_extra = stall_secs;
+                    }
+                    let end_ts = ((tick + 1 - if tick >= stall_end { stall_ticks } else { 0 })
+                        * step) as f64
+                        / rate as f64
+                        + wall_extra;
+
+                    if tick == release_tick {
+                        // Drain held samples on both streams at current processing timestamp.
+                        let pairs: Vec<_> = held_mic.drain(..).zip(held_sys.drain(..)).collect();
+                        for (m, s) in pairs {
+                            ring.add_samples_at(DeviceType::Microphone, m, end_ts);
+                            ring.add_samples_at(DeviceType::System, s, end_ts);
+                        }
+                    }
+
+                    ring.add_samples_at(DeviceType::Microphone, mic_chunk, end_ts);
+                    if tick < sys_gap_start || tick >= sys_gap_end {
+                        ring.add_samples_at(DeviceType::System, sys_chunk, end_ts);
+                    }
+                    if ring.common_stall_shift_samples > 0 {
+                        saw_origin_shift = true;
+                    }
+                    while let Some((m, s)) = ring.extract_window(false) {
+                        mic_out.extend(m);
+                        sys_out.extend(s);
+                    }
+                }
+                while let Some((m, s)) = ring.extract_window(true) {
+                    mic_out.extend(m);
+                    sys_out.extend(s);
+                }
+
+                let expected_samples = (total_ticks * step) as usize;
+                assert_eq!(
+                    mic_out.len(),
+                    expected_samples,
+                    "stall={stall_ms}ms delay_ticks={release_delay_ticks}: duration stretched/shrunk"
+                );
+                assert_eq!(sys_out.len(), expected_samples);
+                if release_delay_ticks == 0 {
+                    assert!(
+                        !saw_origin_shift,
+                        "stall={stall_ms}ms immediate burst must not shift origin"
+                    );
+                } else {
+                    assert!(
+                        saw_origin_shift,
+                        "stall={stall_ms}ms delayed burst test should exercise confirm+refund"
+                    );
+                }
+                let mic_pos = mic_out
+                    .iter()
+                    .position(|&s| (s - marker_val).abs() < 1e-6)
+                    .expect("mic marker present");
+                let sys_pos = sys_out
+                    .iter()
+                    .position(|&s| (s - marker_val).abs() < 1e-6)
+                    .expect("sys marker present");
+                assert!(
+                    mic_pos.abs_diff(sys_pos) <= max_drift,
+                    "stall={stall_ms}ms delay_ticks={release_delay_ticks}: drift {} > {max_drift}",
+                    mic_pos.abs_diff(sys_pos)
+                );
+            }
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
