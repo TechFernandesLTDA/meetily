@@ -299,6 +299,8 @@ fn build_corpus() -> Vec<Case> {
             turns: vec![
                 t("system:1", "Pessoa 1", "Vitória, o que você achou do relatório?"),
                 t("system:2", "Pessoa 2", "Ficou bem completo."),
+                t("system:1", "Pessoa 1", "Vou compartilhar a planilha."),
+                t("system:2", "Pessoa 2", "Aqui estão os ajustes finais."),
                 t("system:1", "Pessoa 1", "Obrigada, Vitória."),
             ],
             participants: vec!["Vitória Lima"],
@@ -324,6 +326,8 @@ fn build_corpus() -> Vec<Case> {
             turns: vec![
                 t("system:1", "Pessoa 1", "Passo a palavra para a Flor."),
                 t("system:2", "Pessoa 2", "Vou apresentar os resultados."),
+                t("system:1", "Pessoa 1", "Ótimo, pode seguir."),
+                t("system:2", "Pessoa 2", "Fechei a análise de custos."),
                 t("system:1", "Pessoa 1", "Obrigada, Flor."),
             ],
             participants: vec![],
@@ -435,6 +439,8 @@ fn build_corpus() -> Vec<Case> {
             turns: vec![
                 t("system:1", "Pessoa 1", "Passo a palavra para o André."),
                 t("system:2", "Pessoa 2", "Obrigado, vou compartilhar o gráfico."),
+                t("system:1", "Pessoa 1", "Estou vendo aqui."),
+                t("system:2", "Pessoa 2", "Os dados estão atualizados."),
                 t("system:1", "Pessoa 1", "Valeu, André."),
             ],
             participants: vec![],
@@ -519,6 +525,8 @@ fn build_corpus() -> Vec<Case> {
             turns: vec![
                 t("system:1", "Pessoa 1", "Olá, Camila, bom te ver na chamada."),
                 t("system:2", "Pessoa 2", "Olá pessoal, já atualizei a planilha."),
+                t("system:1", "Pessoa 1", "Ficou ótimo."),
+                t("system:2", "Pessoa 2", "Também revisei as metas."),
                 t("system:1", "Pessoa 1", "Obrigada, Camila."),
             ],
             participants: vec![],
@@ -646,6 +654,32 @@ fn build_corpus() -> Vec<Case> {
                 t("system:3", "Pessoa 3", "Seguindo."),
                 t("system:1", "Pessoa 1", "Bruno, qual é o prazo?"),
                 t("system:3", "Pessoa 3", "Sexta-feira."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "followup_aqui_quem_fala_o_suporte",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Aqui quem fala é o Suporte."),
+                t("system:2", "Pessoa 2", "Bom dia."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "followup_bruno_uma_resposta_dois_tipos",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Passo a palavra para o Bruno."),
+                t("system:1", "Pessoa 1", "Bruno, você está aí?"),
+                t("system:2", "Pessoa 2", "Estou aqui."),
+            ],
+            participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
+        },
+        Case {
+            id: "followup_bruno_pergunta_e_obrigado_mesma_resposta",
+            turns: vec![
+                t("system:1", "Pessoa 1", "Bruno, você consegue abrir?"),
+                t("system:2", "Pessoa 2", "Consigo."),
+                t("system:1", "Pessoa 1", "Obrigado, Bruno."),
             ],
             participants: vec![], saved_voices: vec![], glossary: vec![], expected: vec![],
         },
