@@ -131,6 +131,8 @@ export function About() {
                     Baseado no{' '}
                     <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={openOriginal}>Meetily</button>
                     , projeto de código aberto da Zackriya Solutions.
+                    <br />
+                    Lista de nomes brasileiros: IBGE, Censo 2022 (API de Nomes).
                 </p>
             </div>
             <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso. <PrivacyPolicyLink /></p>

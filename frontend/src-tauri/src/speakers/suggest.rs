@@ -2,7 +2,7 @@
 //! Maria"). Everything is a suggestion the user confirms: nothing here renames
 //! a speaker, and nothing logs transcript content.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -47,6 +47,15 @@ enum Evidence {
 }
 
 impl Evidence {
+    fn bit(self) -> u8 {
+        match self {
+            Evidence::Introduced => 1 << 0,
+            Evidence::Thanked => 1 << 1,
+            Evidence::Addressed => 1 << 2,
+            Evidence::HandedOver => 1 << 3,
+        }
+    }
+
     fn reason(self) -> &'static str {
         match self {
             Evidence::Introduced => "Disse o próprio nome",
@@ -113,7 +122,78 @@ const NOT_NAMES: &[&str] = &[
     // What a hand-over phrase can point at besides a person ("passo para a próxima").
     "próxima", "próximo", "proxima", "proximo", "frente", "slide", "pauta", "parte", "etapa",
     "fase", "tela", "vez", "palavra", "deus",
+    // Frequent sentence starters wrongly treated as vocatives (defense in depth).
+    "consegue", "aí", "ai", "acho",
 ];
+
+/// Contexto que libera nomes raros/estrangeiros ou ambíguos na regra da porta.
+/// Todos os valores são guardados em minúsculas e sem acento (`fold`).
+#[derive(Debug, Clone, Default)]
+pub struct NameGate {
+    participants: HashSet<String>,
+    saved_or_glossary: HashSet<String>,
+}
+
+fn insert_name_tokens(set: &mut HashSet<String>, entries: &[String]) {
+    for raw in entries {
+        let folded = fold_name(raw);
+        if folded.chars().count() >= 2 {
+            set.insert(folded.clone());
+        }
+        for token in folded.split_whitespace() {
+            if token.chars().count() >= 2 {
+                set.insert(token.to_string());
+            }
+        }
+    }
+}
+
+impl NameGate {
+    pub fn from_context(
+        participants: &[String],
+        saved_voices: &[String],
+        glossary: &[String],
+    ) -> Self {
+        let mut gate = Self::default();
+        insert_name_tokens(&mut gate.participants, participants);
+        insert_name_tokens(&mut gate.saved_or_glossary, saved_voices);
+        insert_name_tokens(&mut gate.saved_or_glossary, glossary);
+        gate
+    }
+
+    pub fn in_participants(&self, name: &str) -> bool {
+        let folded = fold_name(name);
+        !folded.is_empty() && self.participants.contains(&folded)
+    }
+
+    pub fn in_saved_or_glossary(&self, name: &str) -> bool {
+        let folded = fold_name(name);
+        !folded.is_empty() && self.saved_or_glossary.contains(&folded)
+    }
+
+    /// Regra da porta: só libera uma palavra se estiver no banco do IBGE,
+    /// nos participantes/convidados, nas vozes salvas/glossário ou vier de
+    /// apresentação clara ("meu nome é X", "me chamo X").
+    fn allows(&self, name: &str, from_clear_intro: bool) -> bool {
+        from_clear_intro
+            || super::br_names::is_known(name)
+            || self.in_participants(name)
+            || self.in_saved_or_glossary(name)
+    }
+}
+
+struct VoteEntry {
+    display_name: String,
+    confidence: f32,
+    evidence: Evidence,
+    strongest_weight: f32,
+    excerpt: String,
+    has_clear_intro: bool,
+    evidence_mask: u8,
+    /// Turn indices that produced evidence, so one sentence matching two
+    /// overlapping patterns never counts as two separate clues.
+    turn_indices: HashSet<usize>,
+}
 
 /// An all-caps word of two or more letters is an acronym ("CPU", "API",
 /// "OCI"), not a name.
@@ -173,46 +253,83 @@ fn next_other(turns: &[Turn], index: usize) -> Option<&Turn> {
 /// `already_named` holds the keys the user has already renamed. Microphone
 /// voices are the person at this computer ("Você"), so they get none.
 pub fn suggest(turns: &[Turn], already_named: &dyn Fn(&str) -> bool) -> Vec<SpeakerNameSuggestion> {
+    suggest_with_gate(turns, already_named, &NameGate::default())
+}
+
+/// Same as `suggest`, applying the name gate with the meeting's participants,
+/// saved voices and glossary.
+pub fn suggest_with_gate(
+    turns: &[Turn],
+    already_named: &dyn Fn(&str) -> bool,
+    gate: &NameGate,
+) -> Vec<SpeakerNameSuggestion> {
     let eligible = |turn: &Turn| {
         turn.label.starts_with("Pessoa")
             && !crate::database::repositories::transcript::is_mic_key(&turn.speaker_key)
             && !already_named(&turn.speaker_key)
     };
 
-    // (speaker_key, name) -> (confidence so far, strongest evidence, strongest weight, its excerpt)
-    let mut votes: HashMap<(String, String), (f32, Evidence, f32, String)> = HashMap::new();
-    let mut vote = |turn: &Turn, (name, excerpt): (String, String), weight: f32, evidence: Evidence| {
-        if !eligible(turn) {
+    // (speaker_key, folded_name) -> VoteEntry
+    let mut votes: HashMap<(String, String), VoteEntry> = HashMap::new();
+    let mut vote = |turn_index: usize,
+                    turn: &Turn,
+                    (name, excerpt): (String, String),
+                    weight: f32,
+                    evidence: Evidence,
+                    from_clear_intro: bool| {
+        if !eligible(turn) || !gate.allows(&name, from_clear_intro) {
+            return;
+        }
+        let folded = fold_name(&name);
+        if folded.is_empty() {
             return;
         }
         let entry = votes
-            .entry((turn.speaker_key.clone(), name))
-            .or_insert((0.0, evidence, 0.0, String::new()));
-        entry.0 = 1.0 - (1.0 - entry.0) * (1.0 - weight);
-        if weight > entry.2 {
-            entry.1 = evidence;
-            entry.2 = weight;
-            entry.3 = excerpt;
+            .entry((turn.speaker_key.clone(), folded))
+            .or_insert_with(|| VoteEntry {
+                display_name: name.clone(),
+                confidence: 0.0,
+                evidence,
+                strongest_weight: 0.0,
+                excerpt: String::new(),
+                has_clear_intro: false,
+                evidence_mask: 0,
+                turn_indices: HashSet::new(),
+            });
+        entry.confidence = 1.0 - (1.0 - entry.confidence) * (1.0 - weight);
+        entry.evidence_mask |= evidence.bit();
+        entry.turn_indices.insert(turn_index);
+        if from_clear_intro {
+            entry.has_clear_intro = true;
+        }
+        let prefers_accent = !name.is_ascii() && entry.display_name.is_ascii();
+        if weight > entry.strongest_weight
+            || (weight == entry.strongest_weight && prefers_accent)
+        {
+            entry.display_name = name;
+            entry.evidence = evidence;
+            entry.strongest_weight = weight;
+            entry.excerpt = excerpt;
         }
     };
 
     for (i, turn) in turns.iter().enumerate() {
         for found in names_in(&INTRODUCED, &turn.text) {
-            vote(turn, found, 0.9, Evidence::Introduced);
+            vote(i, turn, found, 0.9, Evidence::Introduced, true);
         }
         for found in names_in(&INTRODUCED_WEAK, &turn.text) {
-            vote(turn, found, 0.55, Evidence::Introduced);
+            vote(i, turn, found, 0.55, Evidence::Introduced, false);
         }
         for found in names_in(&THANKED, &turn.text) {
             if let Some(other) = previous_other(turns, i) {
-                vote(other, found, 0.45, Evidence::Thanked);
+                vote(i, other, found, 0.45, Evidence::Thanked, false);
             }
         }
         for found in names_in(&ADDRESSED_AFTER_GREETING, &turn.text)
             .chain(names_in(&ADDRESSED_QUESTION, &turn.text))
         {
             if let Some(other) = next_other(turns, i) {
-                vote(other, found, 0.45, Evidence::Addressed);
+                vote(i, other, found, 0.45, Evidence::Addressed, false);
             }
         }
         // Handing over the floor is a stronger cue than a greeting: whoever
@@ -221,15 +338,28 @@ pub fn suggest(turns: &[Turn], already_named: &dyn Fn(&str) -> bool) -> Vec<Spea
             .chain(names_in(&HANDED_OVER_NAME_FIRST, &turn.text))
         {
             if let Some(other) = next_other(turns, i) {
-                vote(other, found, 0.55, Evidence::HandedOver);
+                vote(i, other, found, 0.55, Evidence::HandedOver, false);
             }
         }
     }
 
     // Best name per speaker, reduced when a second name competes closely.
     let mut per_speaker: HashMap<&str, Vec<(&str, f32, Evidence, &str)>> = HashMap::new();
-    for ((key, name), (confidence, evidence, _, excerpt)) in &votes {
-        per_speaker.entry(key).or_default().push((name, *confidence, *evidence, excerpt));
+    for ((key, _folded), entry) in &votes {
+        // Nomes que também são palavras comuns só valem com apresentação clara,
+        // presença nos participantes/convidados ou ao menos duas pistas distintas
+        // em falas diferentes.
+        if super::br_names::is_ambiguous(&entry.display_name)
+            && !entry.has_clear_intro
+            && !gate.in_participants(&entry.display_name)
+            && !(entry.evidence_mask.count_ones() >= 2 && entry.turn_indices.len() >= 2)
+        {
+            continue;
+        }
+        per_speaker
+            .entry(key)
+            .or_default()
+            .push((&entry.display_name, entry.confidence, entry.evidence, &entry.excerpt));
     }
     let mut chosen: Vec<(String, String, f32, Evidence, String)> = Vec::new();
     for (key, mut names) in per_speaker {
@@ -250,11 +380,11 @@ pub fn suggest(turns: &[Turn], already_named: &dyn Fn(&str) -> bool) -> Vec<Spea
     let mut used_names: Vec<String> = Vec::new();
     let mut result = Vec::new();
     for (key, name, confidence, evidence, excerpt) in chosen {
-        let lowered = name.to_lowercase();
-        if used_names.contains(&lowered) {
+        let folded = fold_name(&name);
+        if used_names.contains(&folded) {
             continue;
         }
-        used_names.push(lowered);
+        used_names.push(folded);
         let label = turns
             .iter()
             .find(|t| t.speaker_key == key)
@@ -437,6 +567,12 @@ pub async fn api_suggest_speaker_names(
         .fetch_all(pool)
         .await
         .unwrap_or_default();
+    let saved_voices: Vec<String> = sqlx::query_scalar("SELECT name FROM voice_profiles")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    let glossary = crate::live_assist::load_glossary_terms(pool).await;
+    let gate = NameGate::from_context(&participants, &saved_voices, &glossary);
     let me: Vec<String> = crate::workspace::load_settings(pool)
         .await
         .map(|settings| std::iter::once(settings.user_name).chain(settings.user_aliases).collect())
@@ -450,7 +586,7 @@ pub async fn api_suggest_speaker_names(
             .is_some_and(|name| !crate::database::repositories::transcript::is_default_speaker_label(name))
     };
     tokio::task::spawn_blocking(move || {
-        let found = suggest(&turns, &named);
+        let found = suggest_with_gate(&turns, &named, &gate);
         with_participants(found, &turns, &participants, &me, &named)
     })
     .await
@@ -792,4 +928,6 @@ mod tests {
         ];
         assert!(suggest(&turns, &none_named).is_empty());
     }
+
+    include!("suggest_corpus_tests.rs");
 }

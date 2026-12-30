@@ -8,6 +8,7 @@
 
 mod alias;
 mod book;
+pub(crate) mod br_names;
 mod embed;
 mod fbank;
 pub mod neural;

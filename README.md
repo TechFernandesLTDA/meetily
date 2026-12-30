@@ -197,3 +197,4 @@ Licença MIT, a mesma do projeto original. Veja [LICENSE.md](LICENSE.md).
 - [Meetily](https://github.com/Zackriya-Solutions/meetily), da Zackriya Solutions, é a base deste app.
 - Trechos de código vêm do [whisper.cpp](https://github.com/ggerganov/whisper.cpp), do [Screenpipe](https://github.com/mediar-ai/screenpipe) e do [transcribe-rs](https://crates.io/crates/transcribe-rs).
 - O modelo **Parakeet** é da NVIDIA, com a [conversão ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) de istupakov.
+- A lista offline de nomes e sobrenomes brasileiros usados para sugerir quem fala vem do **IBGE, Censo 2022** (API de Nomes do IBGE).
