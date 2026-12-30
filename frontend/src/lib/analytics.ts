@@ -10,6 +10,13 @@ export interface DeviceInfo {
   architecture: string;
 }
 
+export function localDayKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export class Analytics {
   private static initialized = false;
   private static currentUserId: string | null = null;
@@ -215,7 +222,7 @@ export class Analytics {
       const { Store } = await import('@tauri-apps/plugin-store');
       const store = await Store.load('analytics.json');
       
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey();
       const lastTrackedDate = await store.get<string>('last_daily_tracked');
       
       if (lastTrackedDate !== today) {
@@ -319,7 +326,7 @@ export class Analytics {
       await store.set('last_meeting_date', new Date().toISOString());
 
       // Update daily count
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey();
       const dailyCounts = await store.get<Record<string, number>>('daily_meeting_counts') || {};
       dailyCounts[today] = (dailyCounts[today] || 0) + 1;
       await store.set('daily_meeting_counts', dailyCounts);
@@ -333,7 +340,7 @@ export class Analytics {
     try {
       const { Store } = await import('@tauri-apps/plugin-store');
       const store = await Store.load('analytics.json');
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey();
       const dailyCounts = await store.get<Record<string, number>>('daily_meeting_counts') || {};
       return dailyCounts[today] || 0;
     } catch (error) {
@@ -494,7 +501,7 @@ export class Analytics {
       const store = await Store.load('analytics.json');
 
       // Get today's date
-      const today = new Date().toISOString().split('T')[0];
+      const today = localDayKey();
       const copyCounts = await store.get<Record<string, any>>('copy_counts') || {};
       const todayCounts = copyCounts[today] || {};
       const copyCount = todayCounts[copyType] || 0;

@@ -273,8 +273,10 @@ function parseDate(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function startOfDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+function calendarDayDiff(now: Date, date: Date): number {
+  const nowDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dateDay = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round((nowDay - dateDay) / DAY_MS);
 }
 
 function capitalize(text: string): string {
@@ -290,7 +292,6 @@ function byNewest(a: MeetingOrg, b: MeetingOrg): number {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function groupByDate(meetings: MeetingOrg[], now: Date): MeetingGroup[] {
-  const today = startOfDay(now);
   const groups = new Map<string, MeetingGroup>();
   const order: string[] = [];
   const push = (key: string, label: string, meeting: MeetingOrg) => {
@@ -311,7 +312,7 @@ function groupByDate(meetings: MeetingOrg[], now: Date): MeetingGroup[] {
   pinned.sort(byNewest).forEach((meeting) => push('pinned', 'Fixadas', meeting));
   for (const meeting of dated) {
     const date = parseDate(meeting.createdAt)!;
-    const age = Math.floor((today - startOfDay(date)) / DAY_MS);
+    const age = calendarDayDiff(now, date);
     if (age <= 0) push('today', 'Hoje', meeting);
     else if (age === 1) push('yesterday', 'Ontem', meeting);
     else if (age <= 7) push('last7', 'Últimos 7 dias', meeting);
@@ -379,7 +380,7 @@ export function meetingMatchesQuery(meeting: MeetingOrg, query: string): boolean
 export function formatMeetingWhen(createdAt: string, now: Date = new Date()): string {
   const date = parseDate(createdAt);
   if (!date) return '';
-  const age = Math.floor((startOfDay(now) - startOfDay(date)) / DAY_MS);
+  const age = calendarDayDiff(now, date);
   const time = date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   if (age <= 0) return time;
   if (age === 1) return `ontem, ${time}`;

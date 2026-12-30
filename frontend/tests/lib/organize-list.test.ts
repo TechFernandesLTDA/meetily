@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { meetingListCategory, meetingListDetail, meetingListTitle, meetingMatchesQuery, normalizeMeetingOrg, type MeetingOrg } from '../../src/lib/organize';
+import { formatMeetingWhen, groupMeetings, meetingListCategory, meetingListDetail, meetingListTitle, meetingMatchesQuery, normalizeMeetingOrg, type MeetingOrg } from '../../src/lib/organize';
 import { clientColorVar } from '../../src/lib/speakerColors';
 
 const now = new Date(2026, 11, 4, 18, 0);
@@ -68,5 +68,15 @@ describe('categoria ao lado do título curto', () => {
 
   test('com cliente, o cliente toma o lugar da categoria', () => {
     expect(meetingListCategory(meeting({ client: 'Cedro', category: 'Suporte' }))).toBeNull();
+  });
+});
+
+describe('agrupamento e rótulo de datas', () => {
+  test('reunião do dia anterior continua como Ontem mesmo em dia de 23h (DST)', () => {
+    const dayAfter = new Date(2026, 2, 9, 10, 0);
+    const yesterday = meeting({ createdAt: new Date(2026, 2, 8, 12, 0).toISOString() });
+    const groups = groupMeetings([yesterday], 'date', dayAfter);
+    expect(groups.map((g) => g.key)).toEqual(['yesterday']);
+    expect(formatMeetingWhen(yesterday.createdAt, dayAfter)).toMatch(/^ontem, /);
   });
 });
