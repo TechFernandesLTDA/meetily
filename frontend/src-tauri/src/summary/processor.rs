@@ -645,9 +645,10 @@ pub(crate) async fn generate_meeting_summary(
             FinalLanguageAction::ReturnEnglish | FinalLanguageAction::Direct(_) => (english_markdown.clone(), false),
         };
 
+    let tidy = crate::summary::decisions::drop_tasks_from_decisions;
     Ok(GeneratedMeetingSummary {
-        final_markdown,
-        english_markdown: direct.is_none().then_some(english_markdown),
+        final_markdown: tidy(&final_markdown),
+        english_markdown: direct.is_none().then(|| tidy(&english_markdown)),
         successful_chunk_count,
         reasoning_stripped,
         normalization_fallback,
