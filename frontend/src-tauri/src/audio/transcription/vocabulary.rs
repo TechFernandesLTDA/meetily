@@ -52,11 +52,33 @@ impl Vocabulary {
         vocabulary
     }
 
-    /// Glossary terms and known clients. Read once per recording or file, never per segment.
+    /// Glossary terms, known clients, saved voice names and meeting
+    /// participants. Read once per recording or file, never per segment.
     pub async fn load(pool: &SqlitePool) -> Self {
         let glossary = crate::live_assist::load_glossary_terms(pool).await;
         let clients = crate::live_assist::load_known_clients(pool).await;
-        Self::new(glossary.into_iter().chain(clients))
+        let saved_voices = load_saved_voice_names(pool).await;
+        let participants = load_participant_names(pool).await;
+        let mut terms = Vec::new();
+        terms.extend(glossary);
+        terms.extend(clients);
+        // Priority: glossary -> clients -> saved voices -> participants.
+        // Full names come first, then first names for spoken references ("Mateus").
+        for name in saved_voices.into_iter().chain(participants.into_iter()) {
+            let trimmed = name.trim().to_string();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(first) = trimmed.split_whitespace().next() {
+                let first_trimmed = first.trim();
+                let is_multi = trimmed.split_whitespace().count() > 1;
+                terms.push(trimmed.clone());
+                if is_multi && !first_trimmed.is_empty() {
+                    terms.push(first_trimmed.to_string());
+                }
+            }
+        }
+        Self::new(terms)
     }
 
     pub fn len(&self) -> usize {
@@ -99,6 +121,40 @@ impl Vocabulary {
         corrected.push_str(&text[copied..]);
         corrected
     }
+}
+
+fn is_usable_person_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lowered = trimmed.to_lowercase();
+    !crate::database::repositories::transcript::is_default_speaker_label(trimmed)
+        && !matches!(lowered.as_str(), "system" | "participante" | "participantes")
+}
+
+async fn load_saved_voice_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT name FROM voice_profiles ORDER BY updated_at DESC, name LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|name| is_usable_person_name(name))
+    .collect()
+}
+
+async fn load_participant_names(pool: &SqlitePool) -> Vec<String> {
+    sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT name FROM meeting_participants ORDER BY created_at DESC LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .into_iter()
+    .filter(|name| is_usable_person_name(name))
+    .collect()
 }
 
 fn accepts(term: &Term, heard: &str, span: &[Word<'_>], at_sentence_start: bool) -> bool {
@@ -275,6 +331,55 @@ mod tests {
     fn an_empty_vocabulary_returns_the_same_text() {
         assert_eq!(Vocabulary::default().correct("Bom dia."), "Bom dia.");
         assert_eq!(Vocabulary::new(["", "  ", "SLA"]).len(), 0);
+    }
+
+    #[test]
+    fn saved_voice_and_participant_names_keep_their_spelling() {
+        let vocabulary = Vocabulary::new(["Matheus", "Letícia", "Thorsten", "KronoFlow"]);
+        assert_eq!(vocabulary.correct("falei com o Mateus ontem"), "falei com o Matheus ontem");
+        assert_eq!(vocabulary.correct("a Letissia mandou o arquivo"), "a Letícia mandou o arquivo");
+        assert_eq!(vocabulary.correct("o Torsten abriu a pauta"), "o Thorsten abriu a pauta");
+        // Lowercase ordinary words are still protected.
+        assert_eq!(vocabulary.correct("isso vale a pena, vale mesmo"), "isso vale a pena, vale mesmo");
+    }
+
+    #[tokio::test]
+    async fn load_includes_saved_voices_and_participants_without_default_labels() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE voice_profiles (name TEXT PRIMARY KEY NOT NULL, embedding TEXT NOT NULL, updated_at TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE meeting_participants (id TEXT PRIMARY KEY NOT NULL, meeting_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO voice_profiles VALUES ('Matheus Azevedo', '[1.0]', '2026-12-01T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO voice_profiles VALUES ('Pessoa 2', '[1.0]', '2026-12-02T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO meeting_participants VALUES ('1', 'm1', 'Letícia Souza', '2026-12-03T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO meeting_participants VALUES ('2', 'm1', 'Você', '2026-12-03T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let vocabulary = Vocabulary::load(&pool).await;
+        assert_eq!(vocabulary.correct("falei com o Mateus ontem"), "falei com o Matheus ontem");
+        assert_eq!(vocabulary.correct("a Letissia Souza confirmou"), "a Letícia Souza confirmou");
+        assert_eq!(vocabulary.correct("a Letissia confirmou"), "a Letícia confirmou");
+        assert_eq!(vocabulary.correct("a Pessoa 2 respondeu"), "a Pessoa 2 respondeu");
     }
 
     /// Reads public transcripts and checks how many words invented names would change.
