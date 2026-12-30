@@ -144,15 +144,23 @@ pub fn markdown_to_plain(markdown: &str) -> String {
             let mid = search_from + rel_mid;
             let Some(rel_close) = text[mid + 2..].find(')') else { break };
             let close = mid + 2 + rel_close;
-            let Some(rel_open) = text[search_from..mid].rfind('[') else {
+            let mut depth = 0usize;
+            let mut open = None;
+            for (rel_idx, ch) in text[search_from..mid].char_indices().rev() {
+                match ch {
+                    ']' => depth += 1,
+                    '[' if depth == 0 => {
+                        open = Some(search_from + rel_idx);
+                        break;
+                    }
+                    '[' => depth -= 1,
+                    _ => {}
+                }
+            }
+            let Some(open) = open else {
                 search_from = mid + 2;
                 continue;
             };
-            let open = search_from + rel_open;
-            if text[open + 1..mid].contains(']') {
-                search_from = mid + 2;
-                continue;
-            }
             let label = text[open + 1..mid].to_string();
             let link = text[mid + 2..close].to_string();
             let replacement = format!("{label} ({link})");
@@ -832,6 +840,7 @@ mod tests {
     fn markdown_to_plain_keeps_brackets_and_converts_only_real_links() {
         let input = "[INFO] veja [guia](https://example.com) e [doc](https://example.org/d).\n\
                      [[nota]] [sem link] e [outro](https://example.net).\n\
+                     [[INFO] guia](https://a.com) · [Issue [#12]](https://a.com/12) · [[1]](https://a.com)\n\
                      ](solto) [aberto](https://example.com/sem-fechar\n\
                      [a](https://example.com/x[y) ](z)";
         let plain = markdown_to_plain(input);
@@ -839,6 +848,7 @@ mod tests {
             plain,
             "[INFO] veja guia (https://example.com) e doc (https://example.org/d).\n\
              [[nota]] [sem link] e outro (https://example.net).\n\
+             [INFO] guia (https://a.com) · Issue [#12] (https://a.com/12) · [1] (https://a.com)\n\
              ](solto) [aberto](https://example.com/sem-fechar\n\
              a (https://example.com/x[y) ](z)"
         );
