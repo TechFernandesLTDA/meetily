@@ -64,20 +64,43 @@ export function useSpeakerSuggestions(
     };
   }, [meetingId, transcriptCount > 0, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const dismiss = useCallback((item: SpeakerNameSuggestion) => {
-    setDismissed((previous) => new Set(previous).add(`${item.speaker_key}:${item.name}`));
-  }, []);
+  const recordFeedback = useCallback(
+    (item: SpeakerNameSuggestion, status: 'dismissed' | 'confirmed') => {
+      if (!meetingId) return;
+      void invokeTauri('api_record_speaker_suggestion_feedback', {
+        meetingId,
+        speakerKey: item.speaker_key,
+        name: item.name,
+        status,
+      }).catch((error) => {
+        console.error('Speaker suggestion feedback failed:', error);
+      });
+    },
+    [meetingId],
+  );
+
+  const dismiss = useCallback(
+    (item: SpeakerNameSuggestion) => {
+      setDismissed((previous) => new Set(previous).add(`${item.speaker_key}:${item.name}`));
+      recordFeedback(item, 'dismissed');
+    },
+    [recordFeedback],
+  );
 
   const dismissAll = useCallback(() => {
     setDismissed(new Set(suggestions.map((item) => `${item.speaker_key}:${item.name}`)));
-  }, [suggestions]);
+    for (const item of suggestions) {
+      recordFeedback(item, 'dismissed');
+    }
+  }, [suggestions, recordFeedback]);
 
   const confirm = useCallback(
     async (item: SpeakerNameSuggestion) => {
       await rename(item.speaker_key, item.name);
+      recordFeedback(item, 'confirmed');
       setSuggestions((previous) => previous.filter((other) => other.speaker_key !== item.speaker_key));
     },
-    [rename],
+    [rename, recordFeedback],
   );
 
   // Lista estável entre renderizações: o seletor de nomes depende dela.

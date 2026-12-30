@@ -845,6 +845,7 @@ pub fn run() {
             summary::template_commands::api_detect_meeting_template,
             speakers::suggest::api_suggest_speaker_names,
             speakers::suggest::api_suggest_speaker_names_live,
+            speakers::suggest::api_record_speaker_suggestion_feedback,
             speakers::list_voice_profile_names,
             speakers::saved_voices_list,
             speakers::saved_voices_delete,
