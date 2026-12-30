@@ -52,29 +52,44 @@ impl Vocabulary {
         vocabulary
     }
 
-    /// Glossary terms, known clients, saved voice names and meeting
-    /// participants. Read once per recording or file, never per segment.
+    /// Glossary terms, known clients and saved voice names. Does NOT pull
+    /// participants from unrelated past meetings. Read once per recording or
+    /// imported file, never per segment.
     pub async fn load(pool: &SqlitePool) -> Self {
+        Self::load_with_meeting(pool, None).await
+    }
+
+    /// Same as `load`, plus the participants belonging to `meeting_id` only.
+    pub async fn load_for_meeting(pool: &SqlitePool, meeting_id: &str) -> Self {
+        Self::load_with_meeting(pool, Some(meeting_id)).await
+    }
+
+    async fn load_with_meeting(pool: &SqlitePool, meeting_id: Option<&str>) -> Self {
         let glossary = crate::live_assist::load_glossary_terms(pool).await;
         let clients = crate::live_assist::load_known_clients(pool).await;
         let saved_voices = load_saved_voice_names(pool).await;
-        let participants = load_participant_names(pool).await;
+        let participants = match meeting_id {
+            Some(id) if !id.trim().is_empty() => load_participant_names(pool, id).await,
+            _ => Vec::new(),
+        };
         let mut terms = Vec::new();
         terms.extend(glossary);
         terms.extend(clients);
-        // Priority: glossary -> clients -> saved voices -> participants.
-        // Full names come first, then first names for spoken references ("Mateus").
+        // Priority: glossary -> clients -> saved voices -> current meeting participants.
+        // Skip all-lowercase or all-uppercase person names (often derived from e-mails
+        // without accents) so they never degrade properly cased/accented transcripts.
         for name in saved_voices.into_iter().chain(participants.into_iter()) {
             let trimmed = name.trim().to_string();
-            if trimmed.is_empty() {
+            if trimmed.is_empty() || is_bad_casing(&trimmed) {
                 continue;
             }
-            if let Some(first) = trimmed.split_whitespace().next() {
-                let first_trimmed = first.trim();
-                let is_multi = trimmed.split_whitespace().count() > 1;
-                terms.push(trimmed.clone());
-                if is_multi && !first_trimmed.is_empty() {
-                    terms.push(first_trimmed.to_string());
+            let is_multi = trimmed.split_whitespace().count() > 1;
+            terms.push(trimmed.clone());
+            if is_multi {
+                if let Some(first) = trimmed.split_whitespace().next() {
+                    if !first.trim().is_empty() {
+                        terms.push(first.trim().to_string());
+                    }
                 }
             }
         }
@@ -145,10 +160,21 @@ async fn load_saved_voice_names(pool: &SqlitePool) -> Vec<String> {
     .collect()
 }
 
-async fn load_participant_names(pool: &SqlitePool) -> Vec<String> {
+fn is_bad_casing(text: &str) -> bool {
+    let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
+    if letters.len() < 2 {
+        return false;
+    }
+    let all_upper = letters.iter().all(|c| c.is_uppercase());
+    let all_lower = letters.iter().all(|c| c.is_lowercase());
+    all_upper || all_lower
+}
+
+async fn load_participant_names(pool: &SqlitePool, meeting_id: &str) -> Vec<String> {
     sqlx::query_scalar::<_, String>(
-        "SELECT DISTINCT name FROM meeting_participants ORDER BY created_at DESC LIMIT 200",
+        "SELECT DISTINCT name FROM meeting_participants WHERE meeting_id = ? ORDER BY created_at DESC LIMIT 200",
     )
+    .bind(meeting_id)
     .fetch_all(pool)
     .await
     .unwrap_or_default()
@@ -157,7 +183,24 @@ async fn load_participant_names(pool: &SqlitePool) -> Vec<String> {
     .collect()
 }
 
+fn degrades_spelling(heard: &str, written: &str) -> bool {
+    if fold(heard) != fold(written) {
+        return false;
+    }
+    // Never drop accents ("João" -> "Joao", "André" -> "Andre", "Fábio" -> "Fabio", "César" -> "Cesar")
+    // and never turn a properly cased word into ALL CAPS or all lowercase.
+    let heard_non_ascii = heard.chars().filter(|c| !c.is_ascii()).count();
+    let written_non_ascii = written.chars().filter(|c| !c.is_ascii()).count();
+    if written_non_ascii < heard_non_ascii {
+        return true;
+    }
+    !is_bad_casing(heard) && is_bad_casing(written)
+}
+
 fn accepts(term: &Term, heard: &str, span: &[Word<'_>], at_sentence_start: bool) -> bool {
+    if degrades_spelling(heard, &term.written) {
+        return false;
+    }
     if term.distinctive {
         return true;
     }
@@ -344,42 +387,76 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_includes_saved_voices_and_participants_without_default_labels() {
+    async fn load_uses_real_schema_isolates_meeting_participants_and_protects_accents() {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
-        sqlx::query("CREATE TABLE voice_profiles (name TEXT PRIMARY KEY NOT NULL, embedding TEXT NOT NULL, updated_at TEXT NOT NULL)")
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m1', 'Reunião 1', '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z')")
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("CREATE TABLE meeting_participants (id TEXT PRIMARY KEY NOT NULL, meeting_id TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO voice_profiles VALUES ('Matheus Azevedo', '[1.0]', '2026-12-01T10:00:00Z')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO voice_profiles VALUES ('Pessoa 2', '[1.0]', '2026-12-02T10:00:00Z')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO meeting_participants VALUES ('1', 'm1', 'Letícia Souza', '2026-12-03T10:00:00Z')")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO meeting_participants VALUES ('2', 'm1', 'Você', '2026-12-03T10:00:00Z')")
+        sqlx::query("INSERT INTO meetings (id, title, created_at, updated_at) VALUES ('m2', 'Reunião 2', '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z')")
             .execute(&pool)
             .await
             .unwrap();
 
-        let vocabulary = Vocabulary::load(&pool).await;
-        assert_eq!(vocabulary.correct("falei com o Mateus ontem"), "falei com o Matheus ontem");
-        assert_eq!(vocabulary.correct("a Letissia Souza confirmou"), "a Letícia Souza confirmou");
-        assert_eq!(vocabulary.correct("a Letissia confirmou"), "a Letícia confirmou");
-        assert_eq!(vocabulary.correct("a Pessoa 2 respondeu"), "a Pessoa 2 respondeu");
+        sqlx::query("INSERT INTO voice_profiles (name, embedding, updated_at) VALUES ('Matheus Azevedo', '[1.0]', '2026-12-01T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO voice_profiles (name, embedding, updated_at) VALUES ('Pessoa 2', '[1.0]', '2026-12-02T10:00:00Z')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // Participantes da reunião m1 (incluindo nomes sem acento ou caixa ruim).
+        for (id, name) in [
+            ("p1", "Letícia Souza"),
+            ("p2", "JOAO PEREIRA"),
+            ("p3", "leticia souza"),
+            ("p4", "Andre Lima"),
+            ("p5", "Fabio"),
+            ("p6", "Cesar Nunes"),
+            ("p7", "Você"),
+        ] {
+            sqlx::query("INSERT INTO meeting_participants (id, meeting_id, name, created_at) VALUES (?, 'm1', ?, '2026-12-03T10:00:00Z')")
+                .bind(id)
+                .bind(name)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        // Participantes de OUTRA reunião (m2): não podem vazar para m1 nem para `load()`.
+        for (id, name) in [("q1", "Kaio"), ("q2", "Luiz")] {
+            sqlx::query("INSERT INTO meeting_participants (id, meeting_id, name, created_at) VALUES (?, 'm2', ?, '2026-12-04T10:00:00Z')")
+                .bind(id)
+                .bind(name)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+
+        let live = Vocabulary::load(&pool).await;
+        assert_eq!(live.correct("falei com o Mateus ontem"), "falei com o Matheus ontem");
+        assert_eq!(live.correct("o Caio entra mais tarde"), "o Caio entra mais tarde");
+        assert_eq!(live.correct("o Luís vai revisar"), "o Luís vai revisar");
+        assert_eq!(live.correct("a Pessoa 2 respondeu"), "a Pessoa 2 respondeu");
+
+        let m1 = Vocabulary::load_for_meeting(&pool, "m1").await;
+        assert_eq!(m1.correct("a Letissia Souza confirmou"), "a Letícia Souza confirmou");
+        assert_eq!(m1.correct("a Letissia confirmou"), "a Letícia confirmou");
+        // Nunca tira acento nem piora a caixa de nomes que já vieram certos.
+        assert_eq!(m1.correct("falei com o João Pereira ontem"), "falei com o João Pereira ontem");
+        assert_eq!(m1.correct("a Letícia mandou o arquivo"), "a Letícia mandou o arquivo");
+        assert_eq!(m1.correct("o André e o Fábio confirmaram"), "o André e o Fábio confirmaram");
+        assert_eq!(m1.correct("depois o César aprovou"), "depois o César aprovou");
+        // Participantes de m2 não afetam m1.
+        assert_eq!(m1.correct("o Caio entra mais tarde"), "o Caio entra mais tarde");
+        assert_eq!(m1.correct("o Luís vai revisar"), "o Luís vai revisar");
     }
 
     /// Reads public transcripts and checks how many words invented names would change.

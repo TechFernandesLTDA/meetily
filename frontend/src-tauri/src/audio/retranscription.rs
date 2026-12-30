@@ -338,7 +338,11 @@ async fn run_retranscription<R: Runtime>(
 
     // Process each speech segment with progress updates
     let vocabulary = match app.try_state::<AppState>() {
-        Some(state) => crate::audio::transcription::vocabulary::Vocabulary::load(state.db_manager.pool()).await,
+        Some(state) => crate::audio::transcription::vocabulary::Vocabulary::load_for_meeting(
+            state.db_manager.pool(),
+            &meeting_id,
+        )
+        .await,
         None => Default::default(),
     };
     let mut second_pass = match &parakeet_engine {
