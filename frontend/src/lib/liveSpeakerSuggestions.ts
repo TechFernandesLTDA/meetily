@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { isMineKey } from '@/lib/workspace';
 
 /**
@@ -60,4 +61,58 @@ export function shouldAskForNames(input: {
 }): boolean {
   if (input.lineCount - input.lastLineCount < LIVE_SUGGESTION_MIN_NEW_LINES) return false;
   return input.lastAskedAt === null || input.now - input.lastAskedAt >= LIVE_SUGGESTION_GAP_MS;
+}
+
+export interface LiveSuggestionFeedback {
+  speakerKey: string;
+  name: string;
+  status: 'dismissed' | 'confirmed';
+}
+
+const pendingLiveFeedback = new Map<string, LiveSuggestionFeedback>();
+
+function feedbackKey(speakerKey: string, name: string): string {
+  return `${speakerKey}:${name.toLowerCase()}`;
+}
+
+/** Guarda uma recusa ou confirmação feita durante a gravação para gravar ao salvar a reunião. */
+export function recordLiveSuggestionFeedback(entry: LiveSuggestionFeedback): void {
+  const speakerKey = entry.speakerKey.trim();
+  const name = entry.name.trim().replace(/\s+/g, ' ');
+  if (!speakerKey || !name) return;
+  pendingLiveFeedback.set(feedbackKey(speakerKey, name), {
+    speakerKey,
+    name,
+    status: entry.status,
+  });
+}
+
+/** Devolve e limpa a fila de recusas/confirmações da gravação atual. */
+export function takePendingLiveSuggestionFeedback(): LiveSuggestionFeedback[] {
+  const items = Array.from(pendingLiveFeedback.values());
+  pendingLiveFeedback.clear();
+  return items;
+}
+
+/** Descarta recusas/confirmações pendentes (nova gravação ou descarte). */
+export function clearPendingLiveSuggestionFeedback(): void {
+  pendingLiveFeedback.clear();
+}
+
+/** Grava no banco todas as recusas/confirmações feitas durante a gravação. */
+export async function flushPendingLiveSuggestionFeedback(
+  meetingId: string,
+  persist: (meetingId: string, item: LiveSuggestionFeedback) => Promise<unknown> = (id, item) =>
+    invoke('api_record_speaker_suggestion_feedback', {
+      meetingId: id,
+      speakerKey: item.speakerKey,
+      name: item.name,
+      status: item.status,
+    }),
+): Promise<number> {
+  if (!meetingId) return 0;
+  const items = takePendingLiveSuggestionFeedback();
+  if (items.length === 0) return 0;
+  const results = await Promise.allSettled(items.map((item) => persist(meetingId, item)));
+  return results.filter((result) => result.status === 'fulfilled').length;
 }

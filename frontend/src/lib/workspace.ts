@@ -173,6 +173,10 @@ export const removeParticipant = (id: string) => invoke<boolean>('participants_r
 export const participantsFromCalendar = (meetingId: string) =>
   invoke<Participant[]>('participants_from_calendar', { meetingId });
 
+/** Nomes dos convidados do compromisso atual na agenda, se a leitura estiver ligada. */
+export const listLiveCalendarParticipants = (meetingTitle?: string) =>
+  read<string[]>('participants_live_from_calendar', { meetingTitle: meetingTitle || null }, []);
+
 /** Abre o seletor de arquivo. `null` quando a pessoa cancela. */
 export const importParticipantsFile = (meetingId: string) =>
   invoke<ImportResult | null>('participants_import_file', { meetingId });
