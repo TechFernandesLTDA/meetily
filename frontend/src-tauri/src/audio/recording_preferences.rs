@@ -266,6 +266,52 @@ pub fn get_default_recordings_folder() -> PathBuf {
     }
 }
 
+/// Returns the configured recordings folder when non-empty, otherwise the platform default.
+pub fn resolve_recordings_folder(preferred: Option<&PathBuf>) -> PathBuf {
+    resolve_recordings_folder_with_default(preferred, &get_default_recordings_folder())
+}
+
+fn resolve_recordings_folder_with_default(
+    preferred: Option<&PathBuf>,
+    default_folder: &std::path::Path,
+) -> PathBuf {
+    preferred
+        .filter(|path| !path.as_os_str().is_empty())
+        .cloned()
+        .unwrap_or_else(|| default_folder.to_path_buf())
+}
+
+/// Create the meeting folder in the configured recordings path, falling back to
+/// `default_folder` when the configured path cannot be created (e.g., unmounted disk
+/// or stale path) so recordings and imports never silently proceed without a folder.
+pub(crate) fn create_meeting_folder_with_fallback(
+    configured: Option<&PathBuf>,
+    default_folder: &PathBuf,
+    meeting_name: &str,
+    create_checkpoints: bool,
+) -> Result<PathBuf> {
+    let preferred = resolve_recordings_folder_with_default(configured, default_folder);
+    match super::audio_processing::create_meeting_folder(
+        &preferred,
+        meeting_name,
+        create_checkpoints,
+    ) {
+        Ok(folder) => Ok(folder),
+        Err(err) if &preferred != default_folder => {
+            warn!(
+                "Could not create meeting folder in configured recordings path ({}); falling back to default folder",
+                err
+            );
+            super::audio_processing::create_meeting_folder(
+                default_folder,
+                meeting_name,
+                create_checkpoints,
+            )
+        }
+        Err(err) => Err(err),
+    }
+}
+
 /// Ensure the recordings directory exists
 pub fn ensure_recordings_directory(path: &PathBuf) -> Result<()> {
     if !path.exists() {
@@ -906,5 +952,37 @@ mod device_preference_tests {
         normalize_device_preferences(&mut prefs, &[AudioDevice::new("BlackHole".into(), DeviceType::Output)]);
         assert_eq!(prefs.preferred_system_device.as_deref(), Some("BlackHole"));
         assert_eq!(prefs.device_selection_version[1], 1);
+    }
+
+    #[test]
+    fn resolve_recordings_folder_prefers_configured_path_and_falls_back_when_empty() {
+        let custom = PathBuf::from("/tmp/meetily-custom-folder");
+        assert_eq!(resolve_recordings_folder(Some(&custom)), custom);
+        assert_eq!(
+            resolve_recordings_folder(Some(&PathBuf::new())),
+            get_default_recordings_folder()
+        );
+        assert_eq!(
+            resolve_recordings_folder(None),
+            get_default_recordings_folder()
+        );
+    }
+
+    #[test]
+    fn unavailable_configured_folder_falls_back_to_default() {
+        let temp = tempfile::tempdir().unwrap();
+        let blocked = temp.path().join("not-a-directory");
+        std::fs::write(&blocked, b"file").unwrap();
+        let default_dir = temp.path().join("default-recordings");
+
+        let created = create_meeting_folder_with_fallback(
+            Some(&blocked),
+            &default_dir,
+            "Fallback Test",
+            true,
+        )
+        .expect("should fall back to default folder");
+        assert!(created.starts_with(&default_dir));
+        assert!(created.join(".checkpoints").is_dir());
     }
 }
