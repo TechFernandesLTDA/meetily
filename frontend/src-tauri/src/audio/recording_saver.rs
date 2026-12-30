@@ -8,7 +8,6 @@ use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 
 use super::recording_state::AudioChunk;
-use super::audio_processing::create_meeting_folder;
 use super::incremental_saver::IncrementalAudioSaver;
 
 /// Structured transcript segment for JSON export
@@ -238,13 +237,23 @@ impl RecordingSaver {
     /// * `meeting_name` - Name of the meeting
     /// * `create_checkpoints` - Whether to create .checkpoints/ directory and IncrementalAudioSaver
     fn initialize_meeting_folder(&mut self, meeting_name: &str, create_checkpoints: bool) -> Result<()> {
-        // Use configured save folder from preferences, falling back to platform default.
-        let base_folder = super::recording_preferences::resolve_recordings_folder(
-            self.base_folder.as_ref(),
-        );
+        let default_folder = super::recording_preferences::get_default_recordings_folder();
+        self.initialize_meeting_folder_with_default(meeting_name, create_checkpoints, &default_folder)
+    }
 
-        // Create meeting folder structure (with or without .checkpoints/ subdirectory)
-        let meeting_folder = create_meeting_folder(&base_folder, meeting_name, create_checkpoints)?;
+    fn initialize_meeting_folder_with_default(
+        &mut self,
+        meeting_name: &str,
+        create_checkpoints: bool,
+        default_folder: &PathBuf,
+    ) -> Result<()> {
+        // Use configured save folder from preferences, falling back to default if empty or unavailable.
+        let meeting_folder = super::recording_preferences::create_meeting_folder_with_fallback(
+            self.base_folder.as_ref(),
+            default_folder,
+            meeting_name,
+            create_checkpoints,
+        )?;
 
         // Only initialize incremental saver if checkpoints are needed (auto_save is true)
         if create_checkpoints {
@@ -492,5 +501,29 @@ impl RecordingSaver {
 impl Default for RecordingSaver {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_base_folder_still_initializes_saver_in_default_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let blocked = temp.path().join("blocked-path");
+        std::fs::write(&blocked, b"file").unwrap();
+        let default_dir = temp.path().join("default-recordings");
+
+        let mut saver = RecordingSaver::new();
+        saver.set_base_folder(blocked);
+        saver
+            .initialize_meeting_folder_with_default("Test Fallback", true, &default_dir)
+            .expect("saver should fall back to default folder");
+
+        let folder = saver.get_meeting_folder().expect("meeting_folder set");
+        assert!(folder.starts_with(&default_dir));
+        assert!(saver.incremental_saver.is_some());
+        assert!(folder.join("metadata.json").is_file());
     }
 }
