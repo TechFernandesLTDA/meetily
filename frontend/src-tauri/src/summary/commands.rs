@@ -457,6 +457,33 @@ pub async fn api_get_summary<R: Runtime>(
 
 /// Processes transcript and generates summary (Native SQLx implementation)
 ///
+const PREFERRED_DEFAULT_TEMPLATE_ID: &str = "daily_standup";
+const FALLBACK_DEFAULT_TEMPLATE_ID: &str = "standard_meeting";
+
+fn resolve_default_template_id<F>(
+    requested: Option<&str>,
+    available_ids: &[String],
+    mut exists: F,
+) -> String
+where
+    F: FnMut(&str) -> bool,
+{
+    if let Some(explicit) = requested.map(str::trim).filter(|id| !id.is_empty()) {
+        return explicit.to_string();
+    }
+    for candidate in [PREFERRED_DEFAULT_TEMPLATE_ID, FALLBACK_DEFAULT_TEMPLATE_ID] {
+        if exists(candidate) {
+            return candidate.to_string();
+        }
+    }
+    available_ids
+        .iter()
+        .map(String::as_str)
+        .find(|id| !id.trim().is_empty() && exists(id))
+        .unwrap_or(FALLBACK_DEFAULT_TEMPLATE_ID)
+        .to_string()
+}
+
 /// Spawns a background task and returns immediately with process_id
 #[tauri::command]
 pub async fn api_process_transcript<R: Runtime>(
@@ -484,7 +511,19 @@ pub async fn api_process_transcript<R: Runtime>(
 
     let pool = state.db_manager.pool().clone();
     let final_prompt = custom_prompt.unwrap_or_default();
-    let final_template_id = template_id.unwrap_or_else(|| "daily_standup".to_string());
+    let requested_template = template_id.as_deref().map(str::trim).filter(|id| !id.is_empty());
+    let final_template_id = resolve_default_template_id(
+        requested_template,
+        &crate::summary::templates::list_template_ids(),
+        |id| crate::summary::templates::get_template(id).is_ok(),
+    );
+    if requested_template.is_none() && final_template_id != PREFERRED_DEFAULT_TEMPLATE_ID {
+        log_warn!(
+            "Default template '{}' unavailable; falling back to '{}'",
+            PREFERRED_DEFAULT_TEMPLATE_ID,
+            final_template_id
+        );
+    }
 
     // Normalise empty / whitespace-only to None so "" and null behave identically
     let summary_language = summary_language.and_then(|s| {
@@ -652,5 +691,43 @@ mod tests {
         }));
         assert_eq!(redacted["markdown"], "Visible\n\nTail");
         assert_eq!(redacted["reasoning_stripped"], true);
+    }
+
+    #[test]
+    fn default_template_keeps_daily_when_present_and_falls_back_when_missing() {
+        let available = vec![
+            "daily_standup".to_string(),
+            "standard_meeting".to_string(),
+            "one_on_one".to_string(),
+        ];
+        // Explicit template is always preserved (even trimmed).
+        assert_eq!(
+            resolve_default_template_id(Some("  custom_tpl "), &available, |_| false),
+            "custom_tpl"
+        );
+        // "daily_standup" available: preserved for omitted or blank input.
+        assert_eq!(
+            resolve_default_template_id(None, &available, |id| id == "daily_standup"),
+            "daily_standup"
+        );
+        assert_eq!(
+            resolve_default_template_id(Some("   "), &available, |id| id == "daily_standup"),
+            "daily_standup"
+        );
+        // "daily_standup" missing: falls back to "standard_meeting".
+        assert_eq!(
+            resolve_default_template_id(None, &available, |id| id == "standard_meeting"),
+            "standard_meeting"
+        );
+        // Both preferred defaults missing: falls back to first available valid template.
+        assert_eq!(
+            resolve_default_template_id(None, &available, |id| id == "one_on_one"),
+            "one_on_one"
+        );
+        // No template available: returns safe canonical fallback ID without panicking.
+        assert_eq!(
+            resolve_default_template_id(None, &[], |_| false),
+            "standard_meeting"
+        );
     }
 }
