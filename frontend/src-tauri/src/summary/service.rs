@@ -67,6 +67,35 @@ fn strip_leading_title(markdown: &str) -> String {
     }
 }
 
+fn load_template_with_fallback<T, F, L>(
+    template_id: &str,
+    available_ids: L,
+    mut load: F,
+) -> Result<(String, T), String>
+where
+    F: FnMut(&str) -> Result<T, String>,
+    L: FnOnce() -> Vec<String>,
+{
+    match load(template_id) {
+        Ok(template) => Ok((template_id.to_string(), template)),
+        Err(primary_err) => {
+            if matches!(template_id, "daily_standup" | "daily") {
+                if let Ok(fallback) = load("standard_meeting") {
+                    return Ok(("standard_meeting".to_string(), fallback));
+                }
+                for candidate in available_ids() {
+                    if candidate != template_id && candidate != "standard_meeting" {
+                        if let Ok(fallback) = load(&candidate) {
+                            return Ok((candidate, fallback));
+                        }
+                    }
+                }
+            }
+            Err(primary_err)
+        }
+    }
+}
+
 /// Strips the leading H1 (`# Title\n...`) only when the markdown starts with one.
 /// No-op on already-stripped values, values starting with `## Subheading`, or values
 /// without any heading. Avoids the silent-empty-return case where `strip_leading_title`
@@ -553,8 +582,20 @@ impl SummaryService {
             info!("📝 Detected transcript summary language: {}", code);
         }
 
-        let template = match templates::get_template(&template_id) {
-            Ok(template) => template,
+        let (template_id, template) = match load_template_with_fallback(
+            &template_id,
+            templates::list_template_ids,
+            templates::get_template,
+        ) {
+            Ok((resolved_id, template)) => {
+                if resolved_id != template_id {
+                    warn!(
+                        "Template '{}' unavailable; falling back to '{}'",
+                        template_id, resolved_id
+                    );
+                }
+                (resolved_id, template)
+            }
             Err(e) => {
                 let err_msg = format!("Failed to load template '{}': {}", template_id, e);
                 Self::fail_and_cleanup(&pool, &meeting_id, started_at, &err_msg).await;
@@ -854,6 +895,52 @@ mod tests {
         assert_eq!(
             strip_title_if_present("  # Title\n## Section\nbody"),
             "## Section\nbody"
+        );
+    }
+
+    #[test]
+    fn load_template_with_fallback_handles_missing_daily_and_empty_catalog() {
+        let loader = |allowed: &'static [&'static str]| {
+            move |id: &str| {
+                if allowed.contains(&id) {
+                    Ok(format!("loaded:{id}"))
+                } else {
+                    Err(format!("missing:{id}"))
+                }
+            }
+        };
+        // Present daily/daily_standup is used as-is.
+        assert_eq!(
+            load_template_with_fallback("daily_standup", Vec::new, loader(&["daily_standup", "standard_meeting"])).unwrap(),
+            ("daily_standup".to_string(), "loaded:daily_standup".to_string())
+        );
+        assert_eq!(
+            load_template_with_fallback("daily", Vec::new, loader(&["daily", "standard_meeting"])).unwrap(),
+            ("daily".to_string(), "loaded:daily".to_string())
+        );
+        // Missing daily/daily_standup falls back to standard_meeting, then first available.
+        assert_eq!(
+            load_template_with_fallback("daily_standup", Vec::new, loader(&["standard_meeting"])).unwrap(),
+            ("standard_meeting".to_string(), "loaded:standard_meeting".to_string())
+        );
+        assert_eq!(
+            load_template_with_fallback(
+                "daily",
+                || vec!["one_on_one".to_string()],
+                loader(&["one_on_one"])
+            )
+            .unwrap(),
+            ("one_on_one".to_string(), "loaded:one_on_one".to_string())
+        );
+        // No template available returns the original error cleanly.
+        assert_eq!(
+            load_template_with_fallback("daily_standup", Vec::new, loader(&[])),
+            Err("missing:daily_standup".to_string())
+        );
+        // Unknown explicit non-daily template is not silently masked.
+        assert_eq!(
+            load_template_with_fallback("custom_missing", Vec::new, loader(&["standard_meeting"])),
+            Err("missing:custom_missing".to_string())
         );
     }
 
