@@ -163,6 +163,10 @@ struct AudioMixerRingBuffer {
     #[cfg(not(target_os = "linux"))]
     system_seen: bool,
     #[cfg(not(target_os = "linux"))]
+    mic_paused: bool,
+    #[cfg(not(target_os = "linux"))]
+    system_paused: bool,
+    #[cfg(not(target_os = "linux"))]
     max_stream_lead_samples: usize,
     #[cfg(target_os = "linux")]
     mic_buffer: VecDeque<PositionedAudio>,
@@ -215,6 +219,10 @@ impl AudioMixerRingBuffer {
             #[cfg(not(target_os = "linux"))]
             system_seen: false,
             #[cfg(not(target_os = "linux"))]
+            mic_paused: false,
+            #[cfg(not(target_os = "linux"))]
+            system_paused: false,
+            #[cfg(not(target_os = "linux"))]
             max_stream_lead_samples: sample_rate as usize,
             #[cfg(target_os = "linux")]
             mic_buffer: VecDeque::new(),
@@ -238,10 +246,20 @@ impl AudioMixerRingBuffer {
         }
         match device_type {
             DeviceType::Microphone => {
+                if self.mic_paused && self.system_seen && self.mic_buffer.is_empty() && !self.system_buffer.is_empty() {
+                    let pad = self.system_buffer.len().min(self.max_buffer_size);
+                    self.mic_buffer.extend(std::iter::repeat(0.0).take(pad));
+                }
+                self.mic_paused = false;
                 self.mic_seen = true;
                 self.mic_buffer.extend(samples);
             }
             DeviceType::System => {
+                if self.system_paused && self.mic_seen && self.system_buffer.is_empty() && !self.mic_buffer.is_empty() {
+                    let pad = self.mic_buffer.len().min(self.max_buffer_size);
+                    self.system_buffer.extend(std::iter::repeat(0.0).take(pad));
+                }
+                self.system_paused = false;
                 self.system_seen = true;
                 self.system_buffer.extend(samples);
             }
@@ -357,6 +375,26 @@ impl AudioMixerRingBuffer {
     fn extract_window(&mut self, flush: bool) -> Option<(Vec<f32>, Vec<f32>)> {
         if !self.can_mix(flush) {
             return None;
+        }
+
+        if !flush {
+            // If one stream stopped delivering packets (for example WASAPI loopback
+            // during silence) and the leader hit the lead limit, mark the silent side
+            // as inactive so the caller drains the leader's backlog window by window
+            // instead of keeping ~1s of stale audio when the silent stream resumes.
+            let lead_limit = self.window_size_samples + self.max_stream_lead_samples;
+            if self.mic_buffer.len() < self.window_size_samples
+                && self.system_buffer.len() >= lead_limit
+            {
+                self.mic_seen = false;
+                self.mic_paused = true;
+            }
+            if self.system_buffer.len() < self.window_size_samples
+                && self.mic_buffer.len() >= lead_limit
+            {
+                self.system_seen = false;
+                self.system_paused = true;
+            }
         }
 
         let target_len = if flush {
@@ -1499,6 +1537,104 @@ mod policy_tests {
         assert!(ring.extract_window(false).is_none());
         ring.add_samples(DeviceType::Microphone, vec![1.0; 48000]);
         assert!(ring.extract_window(false).is_some());
+        assert!(!ring.system_seen);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn stopped_system_stream_drains_lead_and_realigns_after_10s_silence() {
+        let rate = 48000usize;
+        let window = 28800usize; // 600ms
+        let step = 960usize; // 20ms
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+
+        let drain = |ring: &mut AudioMixerRingBuffer,
+                     mic_out: &mut Vec<f32>,
+                     sys_out: &mut Vec<f32>,
+                     flush: bool| {
+            while let Some((m, s)) = ring.extract_window(flush) {
+                mic_out.extend(m);
+                sys_out.extend(s);
+            }
+        };
+
+        // Both active for 1.8s (3 exact windows).
+        for _ in 0..90 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+
+        // System loopback stops completely for 10s while mic keeps sending.
+        for _ in 0..500 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        assert!(
+            !ring.system_seen,
+            "silent system stream should be marked inactive after lead limit"
+        );
+        assert!(
+            ring.mic_buffer.len() < window,
+            "mic backlog must be drained instead of holding ~1s: {} samples",
+            ring.mic_buffer.len()
+        );
+
+        // Both streams resume simultaneously at t = 11.8s with markers.
+        let mut mic_marker = vec![0.1; step];
+        mic_marker[0] = 0.7;
+        let mut sys_marker = vec![0.2; step];
+        sys_marker[0] = 0.9;
+        // System arrives at t = 11.8s alongside mic (before mic's t = 11.8s packet is appended):
+        // pre-padding matches the 19,200 buffered samples from t = 11.4s..11.8s, giving exact alignment.
+        ring.add_samples(DeviceType::System, sys_marker);
+        ring.add_samples(DeviceType::Microphone, mic_marker);
+        drain(&mut ring, &mut mic_out, &mut sys_out, false);
+
+        for _ in 0..30 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        drain(&mut ring, &mut mic_out, &mut sys_out, true);
+
+        let mic_pos = mic_out
+            .iter()
+            .position(|&s| (s - 0.7).abs() < 1e-6)
+            .expect("mic marker present");
+        let sys_pos = sys_out
+            .iter()
+            .position(|&s| (s - 0.9).abs() < 1e-6)
+            .expect("system marker present");
+        let delta = mic_pos.abs_diff(sys_pos);
+        assert_eq!(delta, 0, "markers drifted by {delta} samples after 10s silence");
+
+        // Also check reverse arrival order (mic's packet arrives first in the same 20ms tick):
+        // drift is bounded to that single 20ms packet instead of ~1s.
+        let mut ring = AudioMixerRingBuffer::new(rate as u32);
+        let mut mic_out = Vec::new();
+        let mut sys_out = Vec::new();
+        for _ in 0..90 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            ring.add_samples(DeviceType::System, vec![0.2; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        for _ in 0..500 {
+            ring.add_samples(DeviceType::Microphone, vec![0.1; step]);
+            drain(&mut ring, &mut mic_out, &mut sys_out, false);
+        }
+        let mut mic_marker = vec![0.1; step];
+        mic_marker[0] = 0.7;
+        let mut sys_marker = vec![0.2; step];
+        sys_marker[0] = 0.9;
+        ring.add_samples(DeviceType::Microphone, mic_marker);
+        ring.add_samples(DeviceType::System, sys_marker);
+        drain(&mut ring, &mut mic_out, &mut sys_out, true);
+        let mic_pos = mic_out.iter().position(|&s| (s - 0.7).abs() < 1e-6).unwrap();
+        let sys_pos = sys_out.iter().position(|&s| (s - 0.9).abs() < 1e-6).unwrap();
+        assert_eq!(mic_pos.abs_diff(sys_pos), step);
     }
 
     #[cfg(not(target_os = "linux"))]
