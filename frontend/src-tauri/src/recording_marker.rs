@@ -22,6 +22,17 @@ pub fn left_over<R: Runtime>(app: &AppHandle<R>) -> bool {
     marker_path(app).is_some_and(|path| path.exists())
 }
 
+/// Remove o marcador explicitamente (usado ao finalizar uma gravação durante o fechamento do app).
+pub fn clear<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(path) = marker_path(app) {
+        if let Err(error) = std::fs::remove_file(&path) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("Recording marker could not be removed: {}", error);
+            }
+        }
+    }
+}
+
 /// Remove um marcador que sobrou de uma execução anterior e passa a manter o
 /// arquivo em sincronia com o estado de gravação.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
