@@ -566,4 +566,95 @@ mod tests {
         assert_eq!(first.key, second.key);
         assert_eq!(second.embeddings[0].kind, EmbeddingKind::Neural);
     }
+
+    /// Medição somente leitura para `docs/vozes-repartidas.md`. Não altera o
+    /// comportamento do `SpeakerBook`: apenas simula reuniões sintéticas com
+    /// 2, 3 e 4 participantes e conta quantas "Pessoa N" são criadas.
+    #[test]
+    fn measure_voice_splitting_on_synthetic_meetings() {
+        use std::collections::HashSet;
+        let _lock = LOCK.lock().unwrap();
+        clear_aliases();
+
+        let cases: &[(&str, usize, &[(usize, f32, f32)])] = &[
+            // 2 participantes, turnos limpos de 3 s (espectro bem distinto)
+            ("2p_limpo_espectro", 2, &[(0, 0.0, 3.0), (1, 0.0, 3.0), (0, 0.0, 3.0), (1, 0.0, 3.0)]),
+            // 3 participantes com variação de timbre/microfone moderada (espectro)
+            (
+                "3p_variacao_espectro",
+                3,
+                &[
+                    (0, 0.0, 3.0),
+                    (0, 0.9, 3.0),
+                    (1, 0.0, 3.0),
+                    (1, 0.9, 3.0),
+                    (2, 0.0, 3.0),
+                    (2, 0.9, 3.0),
+                ],
+            ),
+            // 4 participantes no modo neural CAM++ com variação de tilt 1.5 (cos ~0.55 < 0.58)
+            (
+                "4p_variacao_campplus",
+                4,
+                &[
+                    (0, 0.0, 3.5),
+                    (0, 1.5, 3.5),
+                    (1, 0.0, 3.5),
+                    (1, 1.5, 3.5),
+                    (2, 0.0, 3.5),
+                    (2, 1.5, 3.5),
+                    (3, 0.0, 3.5),
+                    (3, 1.5, 3.5),
+                ],
+            ),
+            // 4 participantes no modo neural CAM++ com turnos curtos (2 s) e variação maior
+            (
+                "4p_turnos_curtos_campplus",
+                4,
+                &[
+                    (0, 0.0, 2.0),
+                    (1, 0.0, 2.0),
+                    (2, 0.0, 2.0),
+                    (3, 0.0, 2.0),
+                    (0, 1.5, 2.0),
+                    (1, 1.5, 2.0),
+                    (2, 1.5, 2.0),
+                    (3, 1.5, 2.0),
+                ],
+            ),
+            // 3 participantes no modo neural ReDimNet2 com variação de tilt 1.4 (cos ~0.58 < 0.60)
+            (
+                "3p_variacao_redimnet",
+                3,
+                &[
+                    (0, 0.0, 3.5),
+                    (0, 1.4, 3.5),
+                    (1, 0.0, 3.5),
+                    (1, 1.4, 3.5),
+                    (2, 0.0, 3.5),
+                    (2, 1.4, 3.5),
+                ],
+            ),
+        ];
+
+        let freqs = [180.0f32, 620.0, 1300.0, 2400.0];
+        for (name, real_people, turns) in cases {
+            let mut book = SpeakerBook::default();
+            let mut keys = HashSet::new();
+            for (person, tilt, secs) in *turns {
+                let freq = freqs[*person] * if *tilt > 0.0 && name.contains("espectro") { 1.45 } else { 1.0 };
+                let neural = if name.contains("campplus") {
+                    voice(*person * 10, *tilt)
+                } else if name.contains("redimnet") {
+                    redimnet_voice(*person * 10, *tilt)
+                } else {
+                    None
+                };
+                if let Some(a) = book.assign_with(Channel::System, &tone(freq, *secs, 16_000), 16_000, neural) {
+                    keys.insert(a.key);
+                }
+            }
+            eprintln!("MEASURE {name}: participantes={real_people}, vozes_criadas={}", keys.len());
+        }
+    }
 }
