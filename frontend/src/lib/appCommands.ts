@@ -14,6 +14,7 @@
 export type AppCommandId =
   | 'settings'
   | 'check_updates'
+  | 'quit'
   | 'new_meeting'
   | 'import_audio'
   | 'find'
@@ -71,6 +72,7 @@ export interface AppCommand {
 export const APP_COMMANDS: AppCommand[] = [
   { id: 'settings', label: 'Configurações', group: 'Aplicativo', mac: { key: ',', primary: true }, other: { key: ',', primary: true } },
   { id: 'check_updates', label: 'Verificar atualizações', group: 'Aplicativo', native: true },
+  { id: 'quit', label: 'Encerrar o app', group: 'Aplicativo', native: true, mac: { key: 'q', primary: true } },
   { id: 'new_meeting', label: 'Nova reunião', group: 'Arquivo', mac: { key: 'n', primary: true }, other: { key: 'n', primary: true } },
   { id: 'import_audio', label: 'Importar áudio', group: 'Arquivo', mac: { key: 'o', primary: true }, other: { key: 'o', primary: true } },
   // ⌘F busca no documento aberto (reunião); sem documento, abre a busca nas reuniões.

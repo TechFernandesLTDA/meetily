@@ -109,4 +109,13 @@ describe('appCommands', () => {
     expect(matchOtherShortcut(key({ key: 'F2' }))?.id).toBe('rename_meeting');
     expect(shortcutFor('rename_meeting', true)).toBeUndefined();
   });
+
+  test('macOS quit menu item routes through app_menu instead of PredefinedMenuItem::quit', () => {
+    const rust = readFileSync(join(import.meta.dir, '../../src-tauri/src/app_menu.rs'), 'utf8');
+    expect(rust).not.toContain('PredefinedMenuItem::quit');
+    expect(rust).toContain('item("quit", &format!("Encerrar {APP_NAME}"), Some("CmdOrCtrl+Q"))');
+    expect(rust).toContain('"quit" => app.exit(0)');
+    expect(shortcutFor('quit', true)).toBe('⌘Q');
+    expect(shortcutFor('quit', false)).toBeUndefined();
+  });
 });
