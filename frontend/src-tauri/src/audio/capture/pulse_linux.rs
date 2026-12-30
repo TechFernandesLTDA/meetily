@@ -51,6 +51,35 @@ pub struct PulseSource {
 /// server-side, so the rest of the pipeline (which expects 48kHz) never needs
 /// to know the sink's native sample rate or channel count.
 const CAPTURE_SAMPLE_RATE: u32 = 48000;
+const CLOSEOUT_TIMEOUT: Duration = Duration::from_millis(1500);
+const CLOSEOUT_IDLE_GRACE: Duration = Duration::from_millis(250);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CloseoutDecision {
+    Done,
+    WaitForCutoff,
+    DrainQueued,
+    DrainAndFinish,
+}
+
+fn closeout_decision(
+    cutoff: Option<u64>,
+    consumed: u64,
+    deadline_reached: bool,
+    idle_grace_reached: bool,
+) -> CloseoutDecision {
+    if cutoff == Some(consumed) {
+        return CloseoutDecision::Done;
+    }
+    if deadline_reached || (cutoff.is_some() && idle_grace_reached) {
+        return CloseoutDecision::DrainAndFinish;
+    }
+    if cutoff.is_none() {
+        CloseoutDecision::WaitForCutoff
+    } else {
+        CloseoutDecision::DrainQueued
+    }
+}
 
 /// List all sinks (playback outputs) with their monitor source name, for use as
 /// "System Audio" capture devices. Descriptions come straight from the server
@@ -203,20 +232,30 @@ impl PulseCapture {
         let frame_bytes = u64::from(self.channels) * 4;
         let mut consumed_bytes = 0u64;
         let mut finish_deadline = None;
+        let mut last_progress = Instant::now();
+        let mut draining_on_timeout = false;
+        let mut timeout_drain_chunks = 0usize;
         let timing_done = std::rc::Rc::new(std::cell::Cell::new(None));
         let mut timing_operation = None;
         let mut cutoff = None;
         let mut samples = Vec::new();
-        while !self.should_stop.load(Ordering::Acquire) {
+        'outer: while !self.should_stop.load(Ordering::Acquire) {
             pump(&mut mainloop)?;
             if self.should_stop.load(Ordering::Acquire) { break; }
             if context.get_state() != ContextState::Ready { return Err(anyhow!(SERVER_UNAVAILABLE)); }
             if stream.get_state() != State::Ready { return Err(anyhow!("Audio capture stopped unexpectedly")); }
             loop {
                 if self.should_stop.load(Ordering::Acquire) { break; }
-                if self.should_finish.load(Ordering::Acquire) {
+                if draining_on_timeout {
+                    if cutoff == Some(consumed_bytes) || timeout_drain_chunks >= 256 {
+                        break 'outer;
+                    }
+                    timeout_drain_chunks += 1;
+                }
+                if self.should_finish.load(Ordering::Acquire) && !draining_on_timeout {
                     if finish_deadline.is_none() {
-                        finish_deadline = Some(Instant::now() + Duration::from_millis(250));
+                        finish_deadline = Some(Instant::now() + CLOSEOUT_TIMEOUT);
+                        last_progress = Instant::now();
                         let done = timing_done.clone();
                         timing_operation = Some(stream.update_timing_info(Some(Box::new(move |success| done.set(Some(success))))));
                     }
@@ -230,16 +269,33 @@ impl PulseCapture {
                             None => {}
                         }
                     }
-                    if cutoff == Some(consumed_bytes) { break; }
-                    if Instant::now() >= finish_deadline.unwrap() {
-                        return Err(anyhow!("Timed out preserving queued audio during capture closeout"));
+                    match closeout_decision(
+                        cutoff,
+                        consumed_bytes,
+                        Instant::now() >= finish_deadline.unwrap(),
+                        last_progress.elapsed() >= CLOSEOUT_IDLE_GRACE,
+                    ) {
+                        CloseoutDecision::Done => break 'outer,
+                        CloseoutDecision::DrainAndFinish => {
+                            warn!(
+                                "Linux capture closeout reached timeout/idle grace (consumed={}, cutoff={:?}); draining locally queued audio",
+                                consumed_bytes, cutoff
+                            );
+                            draining_on_timeout = true;
+                        }
+                        // Leave arrivals in libpulse's queue until the server cutoff is known.
+                        CloseoutDecision::WaitForCutoff => break,
+                        CloseoutDecision::DrainQueued => {}
                     }
-                    // Leave arrivals in libpulse's queue until the server cutoff is known.
-                    if cutoff.is_none() { break; }
                 }
                 samples.clear();
                 let bytes = match stream.peek().map_err(|e| anyhow!("Cannot read audio: {}", e))? {
-                    PeekResult::Empty => break,
+                    PeekResult::Empty => {
+                        if draining_on_timeout {
+                            break 'outer;
+                        }
+                        break;
+                    }
                     PeekResult::Hole(bytes) => {
                         let accepted = closeout_bytes(bytes, consumed_bytes, cutoff);
                         samples.resize(accepted / 4, 0.0);
@@ -252,6 +308,9 @@ impl PulseCapture {
                         bytes.len()
                     }
                 };
+                if bytes > 0 {
+                    last_progress = Instant::now();
+                }
                 let first_frame = consumed_bytes / frame_bytes;
                 consumed_bytes += closeout_bytes(bytes, consumed_bytes, cutoff) as u64;
                 stream.discard().map_err(|e| anyhow!("Cannot release audio buffer: {}", e))?;
@@ -350,6 +409,17 @@ mod tests {
         assert!(validate_cutoff(24, true, 0, 8).is_err());
         assert!(validate_cutoff(24, false, 32, 8).is_err());
         assert_eq!(validate_cutoff(24, false, 16, 8).unwrap(), 24);
+    }
+
+    #[test]
+    fn closeout_decision_drains_instead_of_timing_out_when_idle_or_past_deadline() {
+        assert_eq!(closeout_decision(Some(24), 24, false, false), CloseoutDecision::Done);
+        assert_eq!(closeout_decision(None, 0, false, false), CloseoutDecision::WaitForCutoff);
+        assert_eq!(closeout_decision(None, 0, false, true), CloseoutDecision::WaitForCutoff);
+        assert_eq!(closeout_decision(None, 0, true, false), CloseoutDecision::DrainAndFinish);
+        assert_eq!(closeout_decision(Some(48), 24, false, false), CloseoutDecision::DrainQueued);
+        assert_eq!(closeout_decision(Some(48), 24, false, true), CloseoutDecision::DrainAndFinish);
+        assert_eq!(closeout_decision(Some(48), 24, true, false), CloseoutDecision::DrainAndFinish);
     }
 
     #[test]
