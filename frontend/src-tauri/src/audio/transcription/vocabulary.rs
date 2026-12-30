@@ -20,6 +20,10 @@ struct Term {
     written: String,
     /// Written in a way ordinary words are not ("KronoFlow", "B3").
     distinctive: bool,
+    /// True for names coming from saved voices or meeting participants:
+    /// never drop accents or degrade casing on those. False for glossary
+    /// and client terms, so "SEFAZ" and "NATURA" stay exactly as typed.
+    protect_spelling: bool,
 }
 
 #[derive(Default)]
@@ -36,18 +40,35 @@ struct Word<'a> {
 
 impl Vocabulary {
     pub fn new<S: AsRef<str>>(terms: impl IntoIterator<Item = S>) -> Self {
+        Self::with_sources(terms, std::iter::empty::<&str>())
+    }
+
+    pub fn with_sources<S1: AsRef<str>, S2: AsRef<str>>(
+        explicit_terms: impl IntoIterator<Item = S1>,
+        person_names: impl IntoIterator<Item = S2>,
+    ) -> Self {
         let mut vocabulary = Self::default();
-        for term in terms {
-            let written = term.as_ref().split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut insert = |raw: &str, protect_spelling: bool| {
+            let written = raw.split_whitespace().collect::<Vec<_>>().join(" ");
             let words = words_of(&written).len();
             let sound = sound_of(&written);
             if words == 0 || sound.chars().count() < MIN_SOUND_CHARS {
-                continue;
+                return;
             }
             vocabulary.longest = vocabulary.longest.max(words);
             let distinctive = is_distinctive(&written);
-            // The first term wins: the glossary comes before the client list.
-            vocabulary.by_sound.entry(sound).or_insert(Term { written, distinctive });
+            // The first term wins: glossary -> clients -> saved voices -> participants.
+            vocabulary.by_sound.entry(sound).or_insert(Term {
+                written,
+                distinctive,
+                protect_spelling,
+            });
+        };
+        for term in explicit_terms {
+            insert(term.as_ref(), false);
+        }
+        for name in person_names {
+            insert(name.as_ref(), true);
         }
         vocabulary
     }
@@ -72,28 +93,26 @@ impl Vocabulary {
             Some(id) if !id.trim().is_empty() => load_participant_names(pool, id).await,
             _ => Vec::new(),
         };
-        let mut terms = Vec::new();
-        terms.extend(glossary);
-        terms.extend(clients);
-        // Priority: glossary -> clients -> saved voices -> current meeting participants.
+        let explicit: Vec<String> = glossary.into_iter().chain(clients).collect();
         // Skip all-lowercase or all-uppercase person names (often derived from e-mails
         // without accents) so they never degrade properly cased/accented transcripts.
+        let mut people = Vec::new();
         for name in saved_voices.into_iter().chain(participants.into_iter()) {
             let trimmed = name.trim().to_string();
             if trimmed.is_empty() || is_bad_casing(&trimmed) {
                 continue;
             }
             let is_multi = trimmed.split_whitespace().count() > 1;
-            terms.push(trimmed.clone());
+            people.push(trimmed.clone());
             if is_multi {
                 if let Some(first) = trimmed.split_whitespace().next() {
                     if !first.trim().is_empty() {
-                        terms.push(first.trim().to_string());
+                        people.push(first.trim().to_string());
                     }
                 }
             }
         }
-        Self::new(terms)
+        Self::with_sources(explicit, people)
     }
 
     pub fn len(&self) -> usize {
@@ -198,7 +217,7 @@ fn degrades_spelling(heard: &str, written: &str) -> bool {
 }
 
 fn accepts(term: &Term, heard: &str, span: &[Word<'_>], at_sentence_start: bool) -> bool {
-    if degrades_spelling(heard, &term.written) {
+    if term.protect_spelling && degrades_spelling(heard, &term.written) {
         return false;
     }
     if term.distinctive {
@@ -378,10 +397,16 @@ mod tests {
 
     #[test]
     fn saved_voice_and_participant_names_keep_their_spelling() {
-        let vocabulary = Vocabulary::new(["Matheus", "Letícia", "Thorsten", "KronoFlow"]);
+        let vocabulary = Vocabulary::with_sources(
+            ["KronoFlow", "SEFAZ", "NATURA"],
+            ["Matheus", "Letícia", "Thorsten"],
+        );
         assert_eq!(vocabulary.correct("falei com o Mateus ontem"), "falei com o Matheus ontem");
         assert_eq!(vocabulary.correct("a Letissia mandou o arquivo"), "a Letícia mandou o arquivo");
         assert_eq!(vocabulary.correct("o Torsten abriu a pauta"), "o Thorsten abriu a pauta");
+        // Glossary and client terms keep the exact casing typed by the owner.
+        assert_eq!(vocabulary.correct("falei com a Sefaz ontem"), "falei com a SEFAZ ontem");
+        assert_eq!(vocabulary.correct("a reunião com a Natura foi boa"), "a reunião com a NATURA foi boa");
         // Lowercase ordinary words are still protected.
         assert_eq!(vocabulary.correct("isso vale a pena, vale mesmo"), "isso vale a pena, vale mesmo");
     }
