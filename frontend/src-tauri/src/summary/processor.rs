@@ -422,18 +422,21 @@ pub fn chunk_text(text: &str, chunk_size_tokens: usize, overlap_tokens: usize) -
     chunks
 }
 
-/// Extracts meeting name from the first heading in markdown
+/// Extracts meeting name from the leading H1 heading (`# Title`) in markdown.
+///
+/// Only inspects the first non-empty line so mid-document headings or `#` lines
+/// inside code blocks never overwrite the meeting title.
 ///
 /// # Arguments
 /// * `markdown` - Markdown content
 ///
 /// # Returns
-/// Meeting name if found, None otherwise
+/// Meeting name if the first non-empty line is a non-empty H1 heading, None otherwise
 pub fn extract_meeting_name_from_markdown(markdown: &str) -> Option<String> {
-    markdown
-        .lines()
-        .find(|line| line.starts_with("# "))
-        .map(|line| line.trim_start_matches("# ").trim().to_string())
+    let first_line = markdown.lines().find(|line| !line.trim().is_empty())?;
+    let title = first_line.trim_start().strip_prefix("# ")?;
+    let title = title.trim();
+    (!title.is_empty()).then(|| title.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1047,6 +1050,46 @@ mod tests {
             assert!(!prompt.contains("in English"), "{prompt}");
         }
         assert!(build_final_report_system_prompt("Fill", "# Title", direct).contains("Nada registrado nesta seção."));
+    }
+
+    #[test]
+    fn extract_meeting_name_only_uses_leading_h1() {
+        // (a) H1 on the first non-empty line (including leading blanks/indentation).
+        assert_eq!(
+            extract_meeting_name_from_markdown("# Alinhamento semanal\n## Resumo\nTexto"),
+            Some("Alinhamento semanal".to_string())
+        );
+        assert_eq!(
+            extract_meeting_name_from_markdown("\n\n  # Planejamento trimestral  \n## Tarefas"),
+            Some("Planejamento trimestral".to_string())
+        );
+
+        // (b) Subheading or H1 later in the document must not become the meeting title.
+        assert_eq!(
+            extract_meeting_name_from_markdown("## Subtítulo\n# Outra coisa\nTexto"),
+            None
+        );
+        assert_eq!(
+            extract_meeting_name_from_markdown("Parágrafo inicial\n\n# Outra coisa\n## Seção"),
+            None
+        );
+
+        // (c) Code blocks containing `# comentário` must be ignored.
+        assert_eq!(
+            extract_meeting_name_from_markdown("```bash\n# comentário\necho ok\n```"),
+            None
+        );
+        assert_eq!(
+            extract_meeting_name_from_markdown("## Passos\n```python\n# comentário\nprint(1)\n```"),
+            None
+        );
+
+        // (d) Summaries without a valid leading H1 fall back safely to None.
+        assert_eq!(extract_meeting_name_from_markdown("Apenas texto sem título"), None);
+        assert_eq!(extract_meeting_name_from_markdown("#SemEspaço\nCorpo"), None);
+        assert_eq!(extract_meeting_name_from_markdown("#    \n## Seção"), None);
+        assert_eq!(extract_meeting_name_from_markdown("   \n\n"), None);
+        assert_eq!(extract_meeting_name_from_markdown(""), None);
     }
 
     #[test]

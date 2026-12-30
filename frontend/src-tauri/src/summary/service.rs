@@ -843,8 +843,8 @@ mod tests {
 
     #[test]
     fn test_strip_title_if_present_mid_document_h1_preserved() {
-        // H1 after body content must NOT be stripped — guards the asymmetry where
-        // extract_meeting_name_from_markdown scans every line for "# ".
+        // H1 after body content must NOT be stripped (and is also ignored by
+        // extract_meeting_name_from_markdown).
         let input = "Some paragraph\n\n# H1 on line 3\n## Section\nbody";
         assert_eq!(strip_title_if_present(input), input);
     }
