@@ -88,7 +88,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &PredefinedMenuItem::hide_others(app, Some("Ocultar Outros"))?,
             &PredefinedMenuItem::show_all(app, Some("Mostrar Todos"))?,
             &sep()?,
-            &PredefinedMenuItem::quit(app, Some(&format!("Encerrar {APP_NAME}")))?,
+            &item("quit", &format!("Encerrar {APP_NAME}"), Some("CmdOrCtrl+Q"))?,
         ],
     )?;
 
@@ -267,6 +267,7 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
 pub fn run_command<R: Runtime>(app: &AppHandle<R>, command: &str) {
     match command {
         "check_updates" => crate::tray::check_updates_handler(app),
+        "quit" => app.exit(0),
         "toggle_recording" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {

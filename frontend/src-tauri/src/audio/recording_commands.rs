@@ -121,12 +121,24 @@ fn take_for_stop<'a, T>(
     Ok(Ok((manager, guard)))
 }
 
+struct CompletedStopSnapshot {
+    folder: Option<std::path::PathBuf>,
+    meeting_name: Option<String>,
+    segments: Vec<crate::audio::recording_saver::TranscriptSegment>,
+}
+
+static EXIT_NEEDS_DB_SAVE: AtomicBool = AtomicBool::new(false);
+static LAST_COMPLETED_STOP: std::sync::LazyLock<Mutex<Option<CompletedStopSnapshot>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
+
 /// Shared start-path finalize. Both start commands MUST call this so a new
 /// start path can't silently ship with a per-session flag left unreset (e.g.
 /// the mic-recovery budget already exhausted).
 fn finalize_recording_start() {
     info!("🔍 Setting IS_RECORDING to true and resetting SPEECH_DETECTED_EMITTED");
     IS_RECORDING.store(true, Ordering::SeqCst);
+    EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+    *LAST_COMPLETED_STOP.lock_or_recover() = None;
     MIC_FALLBACK_FAILED_ATTEMPTS.store(0, Ordering::SeqCst); // fresh mic-recovery budget per session
     reset_speech_detected_flag(); // reset speech-detected emit latch for the new session
 }
@@ -906,6 +918,8 @@ async fn stop_recording_for_session<R: Runtime>(
         }
         match admission {
             Ok((manager, guard)) => {
+                EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+                *LAST_COMPLETED_STOP.lock_or_recover() = None;
                 #[cfg(target_os = "linux")]
                 manager.request_capture_finish();
                 (Some(manager), guard)
@@ -952,15 +966,11 @@ async fn stop_recording_for_session<R: Runtime>(
         }
     }
 
-    // Step 1.5: Clean up transcript listener to release microphone
-    // Unlisten transcript-update event to prevent lingering references
-    {
-        use tauri::Listener;
-        if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock_or_recover().take() {
-            app.unlisten(listener_id);
-            info!("✅ Transcript-update listener removed");
-        }
-    }
+    // Step 1.5: Clean up live transcript listener and temporarily capture tail updates
+    // emitted while draining the transcription worker (needed if the app exits mid-stop).
+    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let tail_listener = attach_tail_transcript_listener(&app, tail_segments.clone());
     crate::live_assist::on_recording_stopped(&app);
     // A ajuda ao vivo vale só para a reunião em que foi ligada.
     crate::live_assist::switch_off_for_next_meeting(&app);
@@ -1231,13 +1241,24 @@ async fn stop_recording_for_session<R: Runtime>(
         }),
     );
 
+    // Stop tail listener now that the transcription worker has drained.
+    {
+        use tauri::Listener;
+        app.unlisten(tail_listener);
+    }
+
     // Perform final cleanup with the manager if available
     let (meeting_folder, meeting_name) = if let Some(mut manager) = manager_for_cleanup {
         info!("🧹 Performing final cleanup and saving recording data");
 
+        for segment in tail_segments.lock_or_recover().drain(..) {
+            manager.add_transcript_segment(segment);
+        }
+
         // Extract meeting info BEFORE async operations
         let meeting_folder = manager.get_meeting_folder();
         let meeting_name = manager.get_meeting_name();
+        let segments_snapshot = manager.get_transcript_segments();
 
         match tokio::time::timeout(
             tokio::time::Duration::from_secs(300), // 5 minutes max for file I/O
@@ -1254,6 +1275,24 @@ async fn stop_recording_for_session<R: Runtime>(
                 warn!("⏱️ File I/O timeout (5 minutes) reached during save, continuing shutdown");
                 // Don't fail shutdown - transcripts are already preserved
             }
+        }
+
+        // Keep a snapshot for AlreadyStopping app-exit waiters, and persist immediately
+        // if an exit request arrived while stop_recording was already running.
+        *LAST_COMPLETED_STOP.lock_or_recover() = Some(CompletedStopSnapshot {
+            folder: meeting_folder.clone(),
+            meeting_name: meeting_name.clone(),
+            segments: segments_snapshot.clone(),
+        });
+        if EXIT_NEEDS_DB_SAVE.swap(false, Ordering::SeqCst) {
+            info!("App exit requested during stop_recording; persisting meeting to SQLite");
+            persist_recording_to_db(
+                &app,
+                meeting_folder.as_deref(),
+                meeting_name.as_deref(),
+                &segments_snapshot,
+            )
+            .await;
         }
 
         (meeting_folder, meeting_name)
@@ -1343,6 +1382,60 @@ fn to_api_transcript_segments(
         .collect()
 }
 
+fn attach_tail_transcript_listener<R: Runtime>(
+    app: &AppHandle<R>,
+    collected: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>>,
+) -> tauri::EventId {
+    use tauri::Listener;
+    if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock_or_recover().take() {
+        app.unlisten(listener_id);
+        info!("✅ Transcript-update listener removed");
+    }
+    app.listen("transcript-update", move |event: tauri::Event| {
+        if let Ok(update) = serde_json::from_str::<TranscriptUpdate>(event.payload()) {
+            collected.lock_or_recover().push(
+                crate::audio::recording_saver::TranscriptSegment {
+                    id: format!("seg_{}", update.sequence_id),
+                    text: update.text,
+                    audio_start_time: update.audio_start_time,
+                    audio_end_time: update.audio_end_time,
+                    duration: update.duration,
+                    display_time: update.timestamp,
+                    confidence: update.confidence,
+                    sequence_id: update.sequence_id,
+                    speaker: update.speaker_label,
+                    speaker_key: update.speaker_key,
+                },
+            );
+        }
+    })
+}
+
+async fn persist_recording_to_db<R: Runtime>(
+    app: &AppHandle<R>,
+    meeting_folder: Option<&std::path::Path>,
+    meeting_name: Option<&str>,
+    segments: &[crate::audio::recording_saver::TranscriptSegment],
+) {
+    if let Some(app_state) = app.try_state::<crate::state::AppState>() {
+        if !segments.is_empty() || meeting_folder.is_some() {
+            let api_segments = to_api_transcript_segments(segments);
+            let title = meeting_name.unwrap_or("Nova reunião").to_string();
+            let folder = meeting_folder.map(|p| p.to_string_lossy().to_string());
+            if let Err(e) = crate::database::repositories::transcript::TranscriptsRepository::save_transcript(
+                app_state.db_manager.pool(),
+                &title,
+                &api_segments,
+                folder,
+            )
+            .await
+            {
+                warn!("App exit: failed to persist meeting to SQLite: {}", e);
+            }
+        }
+    }
+}
+
 /// Gracefully finalizes any in-flight recording before the app exits so the
 /// final buffered seconds are flushed, `metadata.json` leaves `"recording"`,
 /// and the meeting is saved to SQLite without depending on the webview.
@@ -1359,6 +1452,8 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
 
     let (mut manager, _stopping_guard) = match admission {
         Ok(Ok((manager, guard))) => {
+            EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+            *LAST_COMPLETED_STOP.lock_or_recover() = None;
             #[cfg(target_os = "linux")]
             {
                 START_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -1370,12 +1465,26 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
             (manager, guard)
         }
         Ok(Err(StopOutcome::AlreadyStopping)) => {
+            EXIT_NEEDS_DB_SAVE.store(true, Ordering::SeqCst);
             info!("App exit waiting for ongoing stop_recording to finish...");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             while IS_RECORDING_STOPPING.load(Ordering::SeqCst)
                 && std::time::Instant::now() < deadline
             {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            if EXIT_NEEDS_DB_SAVE.swap(false, Ordering::SeqCst) {
+                let snapshot = LAST_COMPLETED_STOP.lock_or_recover().take();
+                if let Some(snapshot) = snapshot {
+                    info!("App exit: persisting meeting after stop_recording completed");
+                    persist_recording_to_db(
+                        app,
+                        snapshot.folder.as_deref(),
+                        snapshot.meeting_name.as_deref(),
+                        &snapshot.segments,
+                    )
+                    .await;
+                }
             }
             crate::recording_marker::clear(app);
             return;
@@ -1400,31 +1509,7 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
     // collect any tail transcript updates emitted while draining the transcription worker.
     let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
         Arc::new(Mutex::new(Vec::new()));
-    let tail_listener = {
-        use tauri::Listener;
-        if let Some(listener_id) = TRANSCRIPT_LISTENER_ID.lock_or_recover().take() {
-            app.unlisten(listener_id);
-        }
-        let collected = tail_segments.clone();
-        app.listen("transcript-update", move |event: tauri::Event| {
-            if let Ok(update) = serde_json::from_str::<TranscriptUpdate>(event.payload()) {
-                collected.lock_or_recover().push(
-                    crate::audio::recording_saver::TranscriptSegment {
-                        id: format!("seg_{}", update.sequence_id),
-                        text: update.text,
-                        audio_start_time: update.audio_start_time,
-                        audio_end_time: update.audio_end_time,
-                        duration: update.duration,
-                        display_time: update.timestamp,
-                        confidence: update.confidence,
-                        sequence_id: update.sequence_id,
-                        speaker: update.speaker_label,
-                        speaker_key: update.speaker_key,
-                    },
-                );
-            }
-        })
-    };
+    let tail_listener = attach_tail_transcript_listener(app, tail_segments.clone());
 
     crate::live_assist::on_recording_stopped(app);
     crate::live_assist::switch_off_for_next_meeting(app);
@@ -1461,23 +1546,13 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
         Err(_) => warn!("App exit: timed out finalizing recording files after 60s"),
     }
 
-    if let Some(app_state) = app.try_state::<crate::state::AppState>() {
-        if !segments.is_empty() || meeting_folder.is_some() {
-            let api_segments = to_api_transcript_segments(&segments);
-            let title = meeting_name.unwrap_or_else(|| "Nova reunião".to_string());
-            let folder = meeting_folder.map(|p| p.to_string_lossy().to_string());
-            if let Err(e) = crate::database::repositories::transcript::TranscriptsRepository::save_transcript(
-                app_state.db_manager.pool(),
-                &title,
-                &api_segments,
-                folder,
-            )
-            .await
-            {
-                warn!("App exit: failed to persist meeting to SQLite: {}", e);
-            }
-        }
-    }
+    persist_recording_to_db(
+        app,
+        meeting_folder.as_deref(),
+        meeting_name.as_deref(),
+        &segments,
+    )
+    .await;
 
     IS_RECORDING.store(false, Ordering::SeqCst);
     crate::recording_marker::clear(app);
