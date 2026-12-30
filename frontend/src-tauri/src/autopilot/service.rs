@@ -5,7 +5,7 @@
 //! saved), never runs during a recording, never sends anything, and never logs
 //! meeting content.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -38,19 +38,28 @@ const SUMMARY_WAIT_LIMIT: Duration = Duration::from_secs(30 * 60);
 const LLM_TIMEOUT: Duration = Duration::from_secs(240);
 const MIN_TRANSCRIPT_WORDS: usize = 40;
 
-static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static RUNNING: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 /// One run at a time: the local model is shared with summaries and live assist.
 static RUN_LOCK: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(|| tokio::sync::Mutex::new(()));
 
 struct RunningGuard(String);
 
 impl RunningGuard {
-    fn acquire(meeting_id: &str) -> Option<Self> {
+    fn acquire(meeting_id: &str, handles_tasks: bool) -> Option<Self> {
         let mut running = RUNNING.lock().ok()?;
-        if running.insert(meeting_id.to_string()) {
-            Some(Self(meeting_id.to_string()))
-        } else {
+        if running.contains_key(meeting_id) {
             None
+        } else {
+            running.insert(meeting_id.to_string(), handles_tasks);
+            Some(Self(meeting_id.to_string()))
+        }
+    }
+
+    fn set_handles_tasks(&self, handles_tasks: bool) {
+        if let Ok(mut running) = RUNNING.lock() {
+            if let Some(entry) = running.get_mut(&self.0) {
+                *entry = handles_tasks;
+            }
         }
     }
 }
@@ -329,8 +338,9 @@ pub(super) async fn pipeline<E: Engine>(
                     }
                 }
                 store::save_extraction(pool, meeting_id, &extraction).await.map_err(db)?;
-                // A summary generated in this run already fills the list when it completes.
-                if wanted.tasks && !extraction.tasks.is_empty() && steps[STEP_SUMMARY] != STATE_DONE {
+                // Hand extracted tasks to the list even when this run also produced the summary,
+                // because automatic summary-driven generation skips meetings while autopilot handles tasks.
+                if wanted.tasks && !extraction.tasks.is_empty() {
                     engine.tasks_found(meeting_id);
                 }
                 if wanted.tasks {
@@ -597,7 +607,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bool) -> 
     if (!settings.enabled && !forced) || !settings.any_step() {
         return Ok(());
     }
-    let Some(_guard) = RunningGuard::acquire(meeting_id) else {
+    let Some(guard) = RunningGuard::acquire(meeting_id, settings.step_tasks) else {
         return Ok(());
     };
     if !forced {
@@ -626,6 +636,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bool) -> 
         finished_early();
         return Ok(());
     }
+    guard.set_handles_tasks(settings.step_tasks);
     match store::meeting_exists(&pool, meeting_id).await {
         Ok(true) => {}
         Ok(false) => {
@@ -686,8 +697,15 @@ pub(super) fn spawn<R: Runtime>(app: &AppHandle<R>, meeting_id: &str, forced: bo
     });
 }
 
-pub(super) fn is_running(meeting_id: &str) -> bool {
-    RUNNING.lock().map(|running| running.contains(meeting_id)).unwrap_or(false)
+pub(crate) fn is_running(meeting_id: &str) -> bool {
+    RUNNING.lock().map(|running| running.contains_key(meeting_id)).unwrap_or(false)
+}
+
+pub(crate) fn handles_tasks(meeting_id: &str) -> bool {
+    RUNNING
+        .lock()
+        .map(|running| running.get(meeting_id).copied().unwrap_or(false))
+        .unwrap_or(false)
 }
 
 /// Meetings with a run in progress or waiting its turn, sorted.
@@ -695,7 +713,7 @@ pub(super) fn running_ids() -> Vec<String> {
     let Ok(running) = RUNNING.lock() else {
         return Vec::new();
     };
-    let mut ids: Vec<String> = running.iter().cloned().collect();
+    let mut ids: Vec<String> = running.keys().cloned().collect();
     ids.sort();
     ids
 }
@@ -833,8 +851,8 @@ mod tests {
         let events = engine.events.lock().unwrap();
         assert_eq!(events.first(), Some(&(STEP_RUN.to_string(), STATE_RUNNING.to_string())));
         assert!(events.iter().any(|(step, state)| step == STEP_SUMMARY && state == STATE_DONE));
-        // The new summary fills the task list by itself.
-        assert_eq!(engine.tasks_found.load(Ordering::SeqCst), 0);
+        // Autopilot hands its extracted tasks to the list even when it also generated the summary.
+        assert_eq!(engine.tasks_found.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
@@ -879,10 +897,15 @@ mod tests {
     #[test]
     fn running_ids_follow_the_guard() {
         let id = "meeting-running-ids-test";
-        let guard = RunningGuard::acquire(id).expect("free");
+        let guard = RunningGuard::acquire(id, true).expect("free");
         assert!(running_ids().iter().any(|running| running == id));
+        assert!(handles_tasks(id));
+        guard.set_handles_tasks(false);
+        assert!(is_running(id));
+        assert!(!handles_tasks(id));
         drop(guard);
         assert!(!running_ids().iter().any(|running| running == id));
+        assert!(!handles_tasks(id));
     }
 
     #[tokio::test]
@@ -1014,11 +1037,12 @@ mod tests {
 
     #[test]
     fn a_meeting_runs_once_at_a_time() {
-        let first = RunningGuard::acquire("dup-test").unwrap();
-        assert!(RunningGuard::acquire("dup-test").is_none());
+        let first = RunningGuard::acquire("dup-test", false).unwrap();
+        assert!(RunningGuard::acquire("dup-test", true).is_none());
         assert!(is_running("dup-test"));
+        assert!(!handles_tasks("dup-test"));
         drop(first);
-        assert!(RunningGuard::acquire("dup-test").is_some());
+        assert!(RunningGuard::acquire("dup-test", false).is_some());
     }
 
     /// The built-in AI does everything, as in a computer without Ollama or keys.
