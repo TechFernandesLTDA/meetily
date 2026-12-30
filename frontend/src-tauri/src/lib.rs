@@ -1029,6 +1029,22 @@ pub fn run() {
                 tauri::RunEvent::Exit => {
                     log::info!("Application exiting, cleaning up resources...");
                     tauri::async_runtime::block_on(async {
+                        // Dock -> Quit and macOS logout call terminate: directly, bypassing
+                        // ExitRequested. Run the same shutdown cleanup here if not already done.
+                        if audio::recording_commands::is_recording_or_stopping_sync()
+                            && EXIT_CLEANUP_RUNNING
+                                .compare_exchange(
+                                    false,
+                                    true,
+                                    std::sync::atomic::Ordering::SeqCst,
+                                    std::sync::atomic::Ordering::SeqCst,
+                                )
+                                .is_ok()
+                        {
+                            log::info!("RunEvent::Exit finalizing active/pending recording...");
+                            audio::recording_commands::stop_recording_for_app_exit(_app_handle).await;
+                        }
+
                         // Clean up database connection and checkpoint WAL
                         if let Some(app_state) = _app_handle.try_state::<state::AppState>() {
                             log::info!("Starting database cleanup...");

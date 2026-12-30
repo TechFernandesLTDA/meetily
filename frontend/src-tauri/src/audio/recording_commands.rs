@@ -127,9 +127,37 @@ struct CompletedStopSnapshot {
     segments: Vec<crate::audio::recording_saver::TranscriptSegment>,
 }
 
+const ALREADY_STOPPING_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(960);
+
 static EXIT_NEEDS_DB_SAVE: AtomicBool = AtomicBool::new(false);
+static PENDING_DB_SAVE: AtomicBool = AtomicBool::new(false);
 static LAST_COMPLETED_STOP: std::sync::LazyLock<Mutex<Option<CompletedStopSnapshot>>> =
     std::sync::LazyLock::new(|| Mutex::new(None));
+
+fn take_pending_stop_snapshot() -> Option<CompletedStopSnapshot> {
+    if PENDING_DB_SAVE.swap(false, Ordering::SeqCst) {
+        LAST_COMPLETED_STOP.lock_or_recover().take()
+    } else {
+        None
+    }
+}
+
+/// Clears the pending exit-save snapshot once the frontend persists the matching meeting.
+pub fn mark_recording_persisted(folder_path: Option<&str>) {
+    let mut guard = LAST_COMPLETED_STOP.lock_or_recover();
+    let matches = match (&*guard, folder_path) {
+        (Some(snapshot), Some(saved_folder)) => snapshot
+            .folder
+            .as_deref()
+            .is_some_and(|pending_folder| pending_folder == std::path::Path::new(saved_folder)),
+        (Some(snapshot), None) => snapshot.folder.is_none(),
+        (None, _) => false,
+    };
+    if matches {
+        *guard = None;
+        PENDING_DB_SAVE.store(false, Ordering::SeqCst);
+    }
+}
 
 /// Shared start-path finalize. Both start commands MUST call this so a new
 /// start path can't silently ship with a per-session flag left unreset (e.g.
@@ -138,6 +166,7 @@ fn finalize_recording_start() {
     info!("🔍 Setting IS_RECORDING to true and resetting SPEECH_DETECTED_EMITTED");
     IS_RECORDING.store(true, Ordering::SeqCst);
     EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+    PENDING_DB_SAVE.store(false, Ordering::SeqCst);
     *LAST_COMPLETED_STOP.lock_or_recover() = None;
     MIC_FALLBACK_FAILED_ATTEMPTS.store(0, Ordering::SeqCst); // fresh mic-recovery budget per session
     reset_speech_detected_flag(); // reset speech-detected emit latch for the new session
@@ -919,6 +948,7 @@ async fn stop_recording_for_session<R: Runtime>(
         match admission {
             Ok((manager, guard)) => {
                 EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+                PENDING_DB_SAVE.store(false, Ordering::SeqCst);
                 *LAST_COMPLETED_STOP.lock_or_recover() = None;
                 #[cfg(target_os = "linux")]
                 manager.request_capture_finish();
@@ -927,6 +957,12 @@ async fn stop_recording_for_session<R: Runtime>(
             Err(outcome) => return Ok(outcome),
         }
     };
+
+    // Swap out the live transcript listener BEFORE stopping/flushing streams so no
+    // tail update emitted in between hits the empty RECORDING_MANAGER and gets dropped.
+    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let tail_listener = attach_tail_transcript_listener(&app, tail_segments.clone());
 
     // Emit shutdown progress to frontend
     let _ = app.emit(
@@ -959,18 +995,17 @@ async fn stop_recording_for_session<R: Runtime>(
         Err(e) => {
             error!("❌ Failed to stop audio streams: {}", e);
             #[cfg(not(target_os = "linux"))]
-            return Err(format!("Failed to stop audio streams: {}", e));
+            {
+                use tauri::Listener;
+                app.unlisten(tail_listener);
+                return Err(format!("Failed to stop audio streams: {}", e));
+            }
             #[cfg(target_os = "linux")]
             let _ = app.emit("linux-audio-notice", serde_json::json!({"error": true,
                 "message": format!("Some queued audio could not be preserved: {}. Saving the available recording.", e)}));
         }
     }
 
-    // Step 1.5: Clean up live transcript listener and temporarily capture tail updates
-    // emitted while draining the transcription worker (needed if the app exits mid-stop).
-    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
-        Arc::new(Mutex::new(Vec::new()));
-    let tail_listener = attach_tail_transcript_listener(&app, tail_segments.clone());
     crate::live_assist::on_recording_stopped(&app);
     // A ajuda ao vivo vale só para a reunião em que foi ligada.
     crate::live_assist::switch_off_for_next_meeting(&app);
@@ -1277,15 +1312,18 @@ async fn stop_recording_for_session<R: Runtime>(
             }
         }
 
-        // Keep a snapshot for AlreadyStopping app-exit waiters, and persist immediately
-        // if an exit request arrived while stop_recording was already running.
+        // Keep a snapshot while waiting for the frontend's api_save_transcript (or for
+        // AlreadyStopping app-exit waiters). If exit already requested a DB save, persist now.
         *LAST_COMPLETED_STOP.lock_or_recover() = Some(CompletedStopSnapshot {
             folder: meeting_folder.clone(),
             meeting_name: meeting_name.clone(),
             segments: segments_snapshot.clone(),
         });
+        PENDING_DB_SAVE.store(true, Ordering::SeqCst);
         if EXIT_NEEDS_DB_SAVE.swap(false, Ordering::SeqCst) {
             info!("App exit requested during stop_recording; persisting meeting to SQLite");
+            PENDING_DB_SAVE.store(false, Ordering::SeqCst);
+            *LAST_COMPLETED_STOP.lock_or_recover() = None;
             persist_recording_to_db(
                 &app,
                 meeting_folder.as_deref(),
@@ -1359,9 +1397,11 @@ pub async fn is_recording() -> bool {
     IS_RECORDING.load(Ordering::SeqCst)
 }
 
-/// Sync check used by `RunEvent::ExitRequested` without blocking the main thread.
+/// Sync check used by `RunEvent::ExitRequested` / `RunEvent::Exit` without blocking the main thread.
 pub fn is_recording_or_stopping_sync() -> bool {
-    IS_RECORDING.load(Ordering::SeqCst) || IS_RECORDING_STOPPING.load(Ordering::SeqCst)
+    IS_RECORDING.load(Ordering::SeqCst)
+        || IS_RECORDING_STOPPING.load(Ordering::SeqCst)
+        || PENDING_DB_SAVE.load(Ordering::SeqCst)
 }
 
 fn to_api_transcript_segments(
@@ -1453,6 +1493,7 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
     let (mut manager, _stopping_guard) = match admission {
         Ok(Ok((manager, guard))) => {
             EXIT_NEEDS_DB_SAVE.store(false, Ordering::SeqCst);
+            PENDING_DB_SAVE.store(false, Ordering::SeqCst);
             *LAST_COMPLETED_STOP.lock_or_recover() = None;
             #[cfg(target_os = "linux")]
             {
@@ -1467,29 +1508,45 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
         Ok(Err(StopOutcome::AlreadyStopping)) => {
             EXIT_NEEDS_DB_SAVE.store(true, Ordering::SeqCst);
             info!("App exit waiting for ongoing stop_recording to finish...");
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            // stop_recording already bounds transcription (600s) and file I/O (300s);
+            // wait beyond both so exiting mid-stop never truncates a long queue.
+            let deadline = std::time::Instant::now() + ALREADY_STOPPING_WAIT_TIMEOUT;
             while IS_RECORDING_STOPPING.load(Ordering::SeqCst)
                 && std::time::Instant::now() < deadline
             {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
-            if EXIT_NEEDS_DB_SAVE.swap(false, Ordering::SeqCst) {
-                let snapshot = LAST_COMPLETED_STOP.lock_or_recover().take();
-                if let Some(snapshot) = snapshot {
-                    info!("App exit: persisting meeting after stop_recording completed");
-                    persist_recording_to_db(
-                        app,
-                        snapshot.folder.as_deref(),
-                        snapshot.meeting_name.as_deref(),
-                        &snapshot.segments,
-                    )
-                    .await;
-                }
+            let exit_needed = EXIT_NEEDS_DB_SAVE.swap(false, Ordering::SeqCst);
+            let snapshot = if exit_needed {
+                PENDING_DB_SAVE.store(false, Ordering::SeqCst);
+                LAST_COMPLETED_STOP.lock_or_recover().take()
+            } else {
+                take_pending_stop_snapshot()
+            };
+            if let Some(snapshot) = snapshot {
+                info!("App exit: persisting meeting after stop_recording completed");
+                persist_recording_to_db(
+                    app,
+                    snapshot.folder.as_deref(),
+                    snapshot.meeting_name.as_deref(),
+                    &snapshot.segments,
+                )
+                .await;
             }
             crate::recording_marker::clear(app);
             return;
         }
         Ok(Err(StopOutcome::NotActive | StopOutcome::Stopped)) => {
+            if let Some(snapshot) = take_pending_stop_snapshot() {
+                info!("App exit: persisting recently stopped meeting before frontend saved it");
+                persist_recording_to_db(
+                    app,
+                    snapshot.folder.as_deref(),
+                    snapshot.meeting_name.as_deref(),
+                    &snapshot.segments,
+                )
+                .await;
+            }
             crate::recording_marker::clear(app);
             return;
         }
@@ -1500,16 +1557,16 @@ pub async fn stop_recording_for_app_exit<R: Runtime>(app: &AppHandle<R>) {
         }
     };
 
+    // Swap out the live listener BEFORE stopping/flushing streams so no tail update
+    // emitted during flush is lost to an empty RECORDING_MANAGER.
+    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let tail_listener = attach_tail_transcript_listener(app, tail_segments.clone());
+
     info!("App exit: stopping active recording and saving final audio...");
     if let Err(e) = manager.stop_streams_and_force_flush().await {
         warn!("App exit: failed to cleanly stop audio streams: {}", e);
     }
-
-    // Remove the live listener (which writes into RECORDING_MANAGER, now taken) and
-    // collect any tail transcript updates emitted while draining the transcription worker.
-    let tail_segments: Arc<Mutex<Vec<crate::audio::recording_saver::TranscriptSegment>>> =
-        Arc::new(Mutex::new(Vec::new()));
-    let tail_listener = attach_tail_transcript_listener(app, tail_segments.clone());
 
     crate::live_assist::on_recording_stopped(app);
     crate::live_assist::switch_off_for_next_meeting(app);
@@ -2679,6 +2736,39 @@ mod stop_admission_tests {
         let mut manager: Option<i32> = None;
         assert!(take_for_stop(&mut manager, &stopping, true, |_| true).is_err());
         assert!(!stopping.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn pending_stop_snapshot_is_cleared_only_for_matching_folder() {
+        *LAST_COMPLETED_STOP.lock_or_recover() = Some(CompletedStopSnapshot {
+            folder: Some(std::path::PathBuf::from("/tmp/meeting-pending-test")),
+            meeting_name: Some("Pending".to_string()),
+            segments: Vec::new(),
+        });
+        PENDING_DB_SAVE.store(true, Ordering::SeqCst);
+        assert!(is_recording_or_stopping_sync());
+
+        // Saving a different folder (e.g., recovery of an older meeting) keeps pending state.
+        mark_recording_persisted(Some("/tmp/other-meeting"));
+        assert!(PENDING_DB_SAVE.load(Ordering::SeqCst));
+        assert!(LAST_COMPLETED_STOP.lock_or_recover().is_some());
+
+        // Matching folder clears both pending flag and snapshot.
+        mark_recording_persisted(Some("/tmp/meeting-pending-test"));
+        assert!(!PENDING_DB_SAVE.load(Ordering::SeqCst));
+        assert!(LAST_COMPLETED_STOP.lock_or_recover().is_none());
+
+        // take_pending_stop_snapshot returns the pending snapshot once for app-exit save.
+        *LAST_COMPLETED_STOP.lock_or_recover() = Some(CompletedStopSnapshot {
+            folder: Some(std::path::PathBuf::from("/tmp/meeting-pending-exit")),
+            meeting_name: Some("Pending Exit".to_string()),
+            segments: Vec::new(),
+        });
+        PENDING_DB_SAVE.store(true, Ordering::SeqCst);
+        let taken = take_pending_stop_snapshot().expect("snapshot present");
+        assert_eq!(taken.meeting_name.as_deref(), Some("Pending Exit"));
+        assert!(!PENDING_DB_SAVE.load(Ordering::SeqCst));
+        assert!(take_pending_stop_snapshot().is_none());
     }
 }
 
