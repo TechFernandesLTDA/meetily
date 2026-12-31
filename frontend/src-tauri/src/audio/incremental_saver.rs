@@ -118,10 +118,8 @@ impl IncrementalAudioSaver {
         // Frame-joinable copy. Without it the merge falls back to plain concat.
         let mut with_lead = std::mem::take(&mut self.lead);
         with_lead.extend_from_slice(&audio_data);
-        let adts_path = checkpoint_path.with_extension("aac");
-        if encode_adts_audio(bytemuck::cast_slice(&with_lead), self.sample_rate, 1, &adts_path).is_err() {
+        if write_joinable_copy(&with_lead, self.sample_rate, &checkpoint_path.with_extension("aac")).is_err() {
             warn!("Failed to write the joinable copy of a checkpoint");
-            let _ = std::fs::remove_file(&adts_path);
         }
         self.lead = audio_data[audio_data.len().saturating_sub(LEAD_FRAMES * AAC_FRAME)..].to_vec();
 
@@ -211,6 +209,35 @@ impl IncrementalAudioSaver {
     pub fn get_checkpoint_count(&self) -> u32 {
         self.checkpoint_count
     }
+}
+
+/// Writes the `.aac` copy of a checkpoint. It only takes its final name when it
+/// holds every frame: if the app dies half way, FFmpeg still closes a shorter but
+/// valid file, and joining it would silently drop the end of that checkpoint.
+fn write_joinable_copy(samples: &[f32], sample_rate: u32, path: &Path) -> Result<()> {
+    let partial = path.with_extension("aac.tmp");
+    let result = encode_adts_audio(bytemuck::cast_slice(samples), sample_rate, 1, &partial).and_then(|_| {
+        // One frame per 1024 samples, rounded up, plus the encoder's flush frame
+        let expected = samples.len().div_ceil(AAC_FRAME) + 1;
+        let found = adts_frames(&std::fs::read(&partial)?)?.len();
+        if found != expected {
+            return Err(anyhow!("AAC copy has {} frames, expected {}", found, expected));
+        }
+        Ok(std::fs::rename(&partial, path)?)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    result
+}
+
+/// Position of a checkpoint in the recording: names stop sorting after `999`.
+fn checkpoint_index(path: &Path) -> u32 {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.rsplit('_').next())
+        .and_then(|number| number.parse().ok())
+        .unwrap_or(u32::MAX)
 }
 
 /// Joins the checkpoints into `output` without re-encoding. Plain concat of the
@@ -369,7 +396,7 @@ pub async fn recover_audio_from_checkpoints(
     }
 
     // Sort by filename (audio_chunk_000.mp4, audio_chunk_001.mp4, etc.)
-    checkpoint_files.sort_by_key(|entry| entry.path());
+    checkpoint_files.sort_by_key(|entry| checkpoint_index(&entry.path()));
 
     let chunk_count = checkpoint_files.len() as u32;
     let estimated_duration = (chunk_count as f64) * 30.0; // 30 seconds per chunk
@@ -531,6 +558,34 @@ mod tests {
             .map(|i| (audio[AAC_FRAME + i] - tone(i)).abs())
             .fold(0.0f32, f32::max);
         assert!(worst < 0.05, "seam error {}", worst);
+    }
+
+    #[tokio::test]
+    async fn missing_joinable_copy_keeps_all_the_audio() {
+        let temp_dir = tempdir().unwrap();
+        let meeting_folder = temp_dir.path().join("Fallback");
+        std::fs::create_dir_all(meeting_folder.join(".checkpoints")).unwrap();
+        let mut saver = IncrementalAudioSaver::new(meeting_folder.clone(), 48000).unwrap();
+        let total = 65 * 48000;
+        for i in 0..130 {
+            saver.add_chunk(AudioChunk {
+                data: vec![0.1; 24000],
+                sample_rate: 48000,
+                timestamp: i as f64 * 0.5,
+                chunk_id: i,
+                device_type: DeviceType::Microphone,
+            }).unwrap();
+        }
+        std::fs::remove_file(meeting_folder.join(".checkpoints/audio_chunk_001.aac")).unwrap();
+
+        let audio = decode(&saver.finalize().await.unwrap());
+
+        assert!(audio.len() >= total, "decoded {} samples for {}", audio.len(), total);
+    }
+
+    #[test]
+    fn checkpoints_sort_by_number() {
+        assert!(checkpoint_index(Path::new("audio_chunk_999.mp4")) < checkpoint_index(Path::new("audio_chunk_1000.mp4")));
     }
 
     #[test]
