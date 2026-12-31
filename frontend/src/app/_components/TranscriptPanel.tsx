@@ -5,11 +5,11 @@ import { useRecordingState } from '@/contexts/RecordingStateContext';
 import { usePermissionCheck } from '@/hooks/usePermissionCheck';
 import { ModalType } from '@/hooks/useModalState';
 import { useIsLinux } from '@/hooks/usePlatform';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LiveSpeakerSuggestion } from '@/components/Speakers/LiveSpeakerSuggestion';
 import { useLiveSpeakerSuggestions } from '@/hooks/useLiveSpeakerSuggestions';
 import { suggestedNameByVoice } from '@/hooks/meeting-details/useSpeakerSuggestions';
-import { listSavedVoiceNames } from '@/lib/workspace';
+import { listLiveCalendarParticipants, listSavedVoiceNames } from '@/lib/workspace';
 
 /**
  * TranscriptPanel Component
@@ -31,21 +31,37 @@ export function TranscriptPanel({
   showModal
 }: TranscriptPanelProps) {
   // Contexts
-  const { transcripts, transcriptContainerRef, renameSpeaker } = useTranscripts();
+  const { transcripts, transcriptContainerRef, renameSpeaker, meetingTitle } = useTranscripts();
   const { isRecording, isPaused } = useRecordingState();
   const { checkPermissions, isChecking, hasSystemAudio, hasMicrophone } = usePermissionCheck();
   const isLinux = useIsLinux();
 
   // Quem é quem durante a gravação: vozes salvas no seletor e sugestões pelo que foi dito.
   const [savedVoices, setSavedVoices] = useState<string[]>([]);
+  const [liveParticipants, setLiveParticipants] = useState<string[]>([]);
+  const meetingTitleRef = useRef(meetingTitle);
+  meetingTitleRef.current = meetingTitle;
   useEffect(() => {
     void listSavedVoiceNames().then(setSavedVoices);
   }, []);
+  useEffect(() => {
+    if (!isRecording) {
+      setLiveParticipants([]);
+      return;
+    }
+    let cancelled = false;
+    void listLiveCalendarParticipants(meetingTitleRef.current).then((names) => {
+      if (!cancelled) setLiveParticipants(names);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRecording]);
   const renameAndRemember = useCallback(async (speakerKey: string, displayName: string) => {
     await renameSpeaker(speakerKey, displayName);
     void listSavedVoiceNames().then(setSavedVoices);
   }, [renameSpeaker]);
-  const live = useLiveSpeakerSuggestions(transcripts, isRecording, renameAndRemember);
+  const live = useLiveSpeakerSuggestions(transcripts, isRecording, renameAndRemember, liveParticipants);
   const speakerNameSources = useMemo(
     () => ({ savedVoices, suggestions: suggestedNameByVoice(live.suggestions) }),
     [savedVoices, live.suggestions],

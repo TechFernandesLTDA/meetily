@@ -939,6 +939,7 @@ pub fn run() {
             workspace::people::participants_add,
             workspace::people::participants_remove,
             workspace::people::participants_from_calendar,
+            workspace::people::participants_live_from_calendar,
             workspace::people::participants_import_file,
             workspace::clients::clients_list,
             workspace::clients::clients_save,

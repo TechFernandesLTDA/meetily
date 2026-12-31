@@ -21,6 +21,28 @@ pub fn encode_single_audio(
     channels: u16,
     output_path: &PathBuf,
 ) -> anyhow::Result<()> {
+    // +faststart: index at the front of the file, for streaming playback
+    let container = ["-movflags", "+faststart", "-f", "mp4"];
+    encode_aac(data, sample_rate, channels, output_path, &container)
+}
+
+/// Same encoding as raw AAC frames (ADTS), which can be cut and joined frame by frame.
+pub fn encode_adts_audio(
+    data: &[u8],
+    sample_rate: u32,
+    channels: u16,
+    output_path: &PathBuf,
+) -> anyhow::Result<()> {
+    encode_aac(data, sample_rate, channels, output_path, &["-f", "adts"])
+}
+
+fn encode_aac(
+    data: &[u8],
+    sample_rate: u32,
+    channels: u16,
+    output_path: &PathBuf,
+    container: &[&str],
+) -> anyhow::Result<()> {
     debug!("Starting FFmpeg process for {} bytes of audio data", data.len());
 
     if data.is_empty() {
@@ -50,12 +72,9 @@ pub fn encode_single_audio(
             "192k", // Increased from 64k for better audio quality (especially for speech)
             "-profile:a",
             "aac_low", // Use AAC-LC profile for better compatibility
-            "-movflags",
-            "+faststart", // Optimize for web streaming
-            "-f",
-            "mp4",
-            output_path.to_str().unwrap(),
         ])
+        .args(container)
+        .arg(output_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

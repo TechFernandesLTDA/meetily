@@ -190,8 +190,9 @@ export function useTranscriptRecovery(): UseTranscriptRecoveryReturn {
       await indexedDBService.markMeetingSaved(meetingId);
 
 
-      // 8. Clean up checkpoint files
-      if (folderPath) {
+      // 8. Clean up checkpoint files. Se o áudio não foi montado, os blocos são a
+      // única cópia dele: ficam na pasta.
+      if (folderPath && audioRecoveryStatus?.status !== 'failed') {
         try {
           await invoke('cleanup_checkpoints', { meetingFolder: folderPath });
         } catch (error) {

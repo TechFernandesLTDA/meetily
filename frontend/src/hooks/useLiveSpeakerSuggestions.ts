@@ -7,6 +7,8 @@ import {
   LIVE_SUGGESTION_GAP_MS,
   callLineCount,
   liveTurnsFrom,
+  pendingDismissedKeys,
+  recordLiveSuggestionFeedback,
   shouldAskForNames,
   type LiveTurnInput,
 } from '@/lib/liveSpeakerSuggestions';
@@ -36,10 +38,11 @@ export function useLiveSpeakerSuggestions(
   const lastLineCount = useRef(0);
   const busy = useRef(false);
 
-  // Nova gravação, nada herdado da anterior.
+  // Também roda ao voltar para esta tela no meio da gravação: as recusas já feitas
+  // continuam valendo. A fila só é esvaziada quando outra gravação começa.
   useEffect(() => {
     setSuggestions([]);
-    setDismissed(new Set());
+    setDismissed(new Set(isRecording ? pendingDismissedKeys() : []));
     lastAskedAt.current = null;
     lastLineCount.current = 0;
   }, [isRecording]);
@@ -83,10 +86,20 @@ export function useLiveSpeakerSuggestions(
 
   const dismiss = useCallback((item: SpeakerNameSuggestion) => {
     setDismissed((previous) => new Set(previous).add(`${item.speaker_key}:${item.name}`));
+    recordLiveSuggestionFeedback({
+      speakerKey: item.speaker_key,
+      name: item.name,
+      status: 'dismissed',
+    });
   }, []);
 
   const confirm = useCallback(async (item: SpeakerNameSuggestion) => {
     await rename(item.speaker_key, item.name);
+    recordLiveSuggestionFeedback({
+      speakerKey: item.speaker_key,
+      name: item.name,
+      status: 'confirmed',
+    });
     setSuggestions((previous) => previous.filter((other) => other.speaker_key !== item.speaker_key));
   }, [rename]);
 

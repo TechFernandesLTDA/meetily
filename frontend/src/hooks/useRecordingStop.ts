@@ -13,6 +13,10 @@ import {
   detectAndCacheSummaryLanguage,
 } from '@/lib/summary-language-preferences';
 import { errorText } from '@/lib/errorText';
+import {
+  clearPendingLiveSuggestionFeedback,
+  flushPendingLiveSuggestionFeedback,
+} from '@/lib/liveSpeakerSuggestions';
 
 type SummaryStatus = 'idle' | 'processing' | 'summarizing' | 'regenerating' | 'completed' | 'error';
 
@@ -263,6 +267,12 @@ export function useRecordingStop(
             throw new Error('No meeting ID received from save operation');
           }
 
+          try {
+            await flushPendingLiveSuggestionFeedback(meetingId);
+          } catch (error) {
+            console.warn('Failed to persist live speaker suggestion feedback:', error);
+          }
+
           let shouldDetectSummaryLanguage = false;
           try {
             shouldDetectSummaryLanguage = !(await applyPinnedSummaryLanguageToMeeting(meetingId));
@@ -403,6 +413,7 @@ export function useRecordingStop(
         }
       } else {
         // No save needed, go back to IDLE
+        clearPendingLiveSuggestionFeedback();
         setStatus(RecordingStatus.IDLE);
       }
 

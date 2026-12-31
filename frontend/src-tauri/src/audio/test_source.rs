@@ -100,6 +100,13 @@ mod enabled {
 
         crate::app_menu::run_command(app, "toggle_recording");
         wait_for(60, "a gravação começar", || async { crate::audio::recording_commands::is_recording().await }).await?;
+        // `MEETILY_TESTE_FECHAR=<segundos>` fecha o app no meio da gravação, como o
+        // "Encerrar" do menu. O que ficou salvo é conferido por quem rodou.
+        if let Some(after) = std::env::var("MEETILY_TESTE_FECHAR").ok().and_then(|v| v.parse::<u64>().ok()) {
+            tokio::time::sleep(Duration::from_secs(after)).await;
+            app.exit(0);
+            std::future::pending::<()>().await;
+        }
         tokio::time::sleep(Duration::from_secs_f64(seconds + 5.0)).await;
         crate::app_menu::run_command(app, "toggle_recording");
 

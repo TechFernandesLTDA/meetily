@@ -715,6 +715,39 @@ pub async fn participants_remove<R: Runtime>(app: AppHandle<R>, id: String) -> R
     Ok(result.rows_affected() > 0)
 }
 
+/// Nomes dos convidados do compromisso que melhor bate com a reunião.
+pub fn live_calendar_names(events: &[CalendarMatch], meeting_title: Option<&str>) -> Vec<String> {
+    pick_event(events, meeting_title.unwrap_or(""))
+        .map(|event| event.people.iter().map(|person| person.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Nomes dos convidados do compromisso atual na agenda, para usar durante a
+/// gravação. Só consulta a agenda se `auto_participants` e `calendar_prep`
+/// estiverem ligados; em erro ou fora do macOS devolve lista vazia.
+#[tauri::command]
+pub async fn participants_live_from_calendar<R: Runtime>(
+    app: AppHandle<R>,
+    meeting_title: Option<String>,
+) -> Result<Vec<String>, String> {
+    let Ok(pool) = pool_from(&app) else {
+        return Ok(Vec::new());
+    };
+    let wanted = load_settings(&pool).await.map(|settings| settings.auto_participants).unwrap_or(false);
+    let calendar_on = crate::assist_plus::load_effective(&pool)
+        .await
+        .map(|toggles| toggles.calendar_prep)
+        .unwrap_or(false);
+    if !wanted || !calendar_on {
+        return Ok(Vec::new());
+    }
+    let events = match tauri::async_runtime::spawn_blocking(move || read_calendar(15 * 60)).await {
+        Ok(Ok(events)) => events,
+        _ => return Ok(Vec::new()),
+    };
+    Ok(live_calendar_names(&events, meeting_title.as_deref()))
+}
+
 #[tauri::command]
 pub async fn participants_from_calendar<R: Runtime>(app: AppHandle<R>, meeting_id: String) -> Result<Vec<Participant>, String> {
     let pool = pool_from(&app)?;
@@ -872,6 +905,27 @@ ATTENDEE;CN=\"Ana Souza\";ROLE=REQ-PARTICIPANT:mailto:ana@acme.com\nATTENDEE;CN=
         // Sem título parecido, vale o compromisso com mais convidados.
         assert_eq!(pick_event(&events, "Microsoft Teams (gravação automática)").unwrap().title, "Planejamento ACME Q1");
         assert!(pick_event(&events[..1], "Almoço").is_none());
+    }
+
+    #[test]
+    fn live_calendar_names_picks_matching_event_or_returns_empty() {
+        let events = parse_calendar_people(
+            "Almoço\t\nPlanejamento Delta Q2\tMarina Alves <marina@delta.example>|Rafael Costa <rafael@delta.example>|\nDaily equipe\tPaulo Mendes <paulo@delta.example>|\n",
+        );
+        assert_eq!(
+            live_calendar_names(&events, Some("Delta · Planejamento Q2")),
+            vec!["Marina Alves".to_string(), "Rafael Costa".to_string()]
+        );
+        assert_eq!(
+            live_calendar_names(&events, Some("Daily equipe")),
+            vec!["Paulo Mendes".to_string()]
+        );
+        assert_eq!(
+            live_calendar_names(&events, None),
+            vec!["Marina Alves".to_string(), "Rafael Costa".to_string()]
+        );
+        assert!(live_calendar_names(&events[..1], Some("Almoço")).is_empty());
+        assert!(live_calendar_names(&[], Some("Qualquer")).is_empty());
     }
 
     #[tokio::test]

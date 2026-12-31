@@ -184,6 +184,8 @@ pub struct RecordingManager {
     stream_manager: AudioStreamManager,
     pipeline_manager: AudioPipelineManager,
     recording_saver: RecordingSaver,
+    /// Active duration read before the stop clears the recording clock.
+    final_duration: Option<f64>,
     device_monitor: Option<AudioDeviceMonitor>,
     device_event_receiver: Option<mpsc::UnboundedReceiver<DeviceEvent>>,
 }
@@ -204,6 +206,7 @@ impl RecordingManager {
             stream_manager,
             pipeline_manager,
             recording_saver: RecordingSaver::new(),
+            final_duration: None,
             device_monitor: Some(device_monitor),
             device_event_receiver: Some(device_event_receiver),
         }
@@ -327,6 +330,7 @@ impl RecordingManager {
         // Stop audio streams first so any buffered non-48kHz resampler tail can still
         // reach the pipeline channel before `stop_recording()` closes it.
         let stream_result = self.stream_manager.stop_streams().await;
+        self.final_duration = self.state.get_active_recording_duration();
         self.state.stop_recording();
         if let Err(ref e) = stream_result {
             error!("Error stopping audio streams: {}", e);
@@ -353,9 +357,12 @@ impl RecordingManager {
     pub async fn save_recording_only<R: tauri::Runtime>(&mut self, app: &tauri::AppHandle<R>) -> Result<()> {
         debug!("Saving recording with transcript chunks");
 
-        // Get actual recording duration from state
-        let recording_duration = self.state.get_active_recording_duration();
-        info!("Recording duration from state: {:?}s", recording_duration);
+        // The stop already cleared the clock, so use the duration read before it
+        let recording_duration = self
+            .final_duration
+            .take()
+            .or_else(|| self.state.get_active_recording_duration());
+        info!("Recording duration: {:?}s", recording_duration);
 
         // Save the recording with actual duration
         match self.recording_saver.stop_and_save(app, recording_duration).await {
