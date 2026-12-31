@@ -12,4 +12,5 @@ não entrega máquina de Mac.
 - Variável opcional do fluxo: `TAG` (ex.: `v1.9.5`). Sem ela, o último release.
 
 Fluxo no Xcode Cloud: "Meetily | Teste de instalação (manual)", início só
-manual, ação Build (macOS), sem distribuição.
+manual, ação Build (macOS), macOS 27 (processador Apple), sem distribuição.
+O alvo é um framework vazio, sem app.

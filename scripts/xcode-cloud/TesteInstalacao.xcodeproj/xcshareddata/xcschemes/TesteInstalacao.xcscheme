@@ -3,14 +3,9 @@
   <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
     <BuildActionEntries>
       <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
-        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AA0000000000000000000007" BuildableName="TesteInstalacao.app" BlueprintName="TesteInstalacao" ReferencedContainer="container:TesteInstalacao.xcodeproj"/>
+        <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AA0000000000000000000007" BuildableName="TesteInstalacao.framework" BlueprintName="TesteInstalacao" ReferencedContainer="container:TesteInstalacao.xcodeproj"/>
       </BuildActionEntry>
     </BuildActionEntries>
   </BuildAction>
-  <LaunchAction buildConfiguration="Debug">
-    <BuildableProductRunnable runnableDebuggingMode="0">
-      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AA0000000000000000000007" BuildableName="TesteInstalacao.app" BlueprintName="TesteInstalacao" ReferencedContainer="container:TesteInstalacao.xcodeproj"/>
-    </BuildableProductRunnable>
-  </LaunchAction>
   <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
 </Scheme>
