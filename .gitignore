@@ -78,5 +78,17 @@ target/
 
 frontend/src-tauri/binaries/
 
-# Chave de conta de serviço, com o nome que o Firebase dá
+# Chaves, certificados e contas de serviço nunca entram no Git
+.env.*
+!.env.example
+*.p8
+*.p12
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+service-account*.json
+serviceAccount*.json
 *firebase-adminsdk*.json
