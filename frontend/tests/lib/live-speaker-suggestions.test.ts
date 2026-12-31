@@ -3,6 +3,7 @@ import {
   LIVE_SUGGESTION_GAP_MS,
   callLineCount,
   clearPendingLiveSuggestionFeedback,
+  pendingDismissedKeys,
   flushPendingLiveSuggestionFeedback,
   liveTurnsFrom,
   recordLiveSuggestionFeedback,
@@ -93,5 +94,15 @@ describe('fila de recusas e confirmações ao vivo', () => {
     recordLiveSuggestionFeedback({ speakerKey: 'system:3', name: 'Rafael', status: 'dismissed' });
     clearPendingLiveSuggestionFeedback();
     expect(takePendingLiveSuggestionFeedback()).toEqual([]);
+  });
+
+  test('recusas voltam ao reabrir a tela no meio da gravação', () => {
+    clearPendingLiveSuggestionFeedback();
+    recordLiveSuggestionFeedback({ speakerKey: 'system:1', name: 'Helena', status: 'dismissed' });
+    recordLiveSuggestionFeedback({ speakerKey: 'system:2', name: 'Marcos', status: 'confirmed' });
+
+    expect(pendingDismissedKeys()).toEqual(['system:1:Helena']);
+    // Ler não consome a fila: ela ainda vai para o banco ao salvar.
+    expect(takePendingLiveSuggestionFeedback()).toHaveLength(2);
   });
 });

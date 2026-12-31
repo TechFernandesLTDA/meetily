@@ -6,8 +6,8 @@ import { visibleSuggestions, type SpeakerNameSuggestion } from '@/hooks/meeting-
 import {
   LIVE_SUGGESTION_GAP_MS,
   callLineCount,
-  clearPendingLiveSuggestionFeedback,
   liveTurnsFrom,
+  pendingDismissedKeys,
   recordLiveSuggestionFeedback,
   shouldAskForNames,
   type LiveTurnInput,
@@ -38,15 +38,13 @@ export function useLiveSpeakerSuggestions(
   const lastLineCount = useRef(0);
   const busy = useRef(false);
 
-  // Nova gravação, nada herdado da anterior. Ao parar, mantém a fila até o salvamento.
+  // Também roda ao voltar para esta tela no meio da gravação: as recusas já feitas
+  // continuam valendo. A fila só é esvaziada quando outra gravação começa.
   useEffect(() => {
     setSuggestions([]);
-    setDismissed(new Set());
+    setDismissed(new Set(isRecording ? pendingDismissedKeys() : []));
     lastAskedAt.current = null;
     lastLineCount.current = 0;
-    if (isRecording) {
-      clearPendingLiveSuggestionFeedback();
-    }
   }, [isRecording]);
 
   const ask = useCallback(async () => {

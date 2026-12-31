@@ -87,6 +87,13 @@ export function recordLiveSuggestionFeedback(entry: LiveSuggestionFeedback): voi
   });
 }
 
+/** Recusas já feitas nesta gravação, no formato usado pela tela (`chave:nome`). */
+export function pendingDismissedKeys(): string[] {
+  return Array.from(pendingLiveFeedback.values())
+    .filter((item) => item.status === 'dismissed')
+    .map((item) => `${item.speakerKey}:${item.name}`);
+}
+
 /** Devolve e limpa a fila de recusas/confirmações da gravação atual. */
 export function takePendingLiveSuggestionFeedback(): LiveSuggestionFeedback[] {
   const items = Array.from(pendingLiveFeedback.values());

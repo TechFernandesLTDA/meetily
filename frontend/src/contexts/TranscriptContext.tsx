@@ -10,6 +10,7 @@ import { indexedDBService } from '@/services/indexedDBService';
 import { invoke } from '@tauri-apps/api/core';
 import { speakerDisplay } from '@/lib/speakerLabel';
 import { transcriptFromUpdate } from '@/lib/transcriptUpdate';
+import { clearPendingLiveSuggestionFeedback } from '@/lib/liveSpeakerSuggestions';
 
 // PERFORMANCE: the transcript listeners log on every event; in the packaged
 // app those logs only cost time and keep payloads alive in the console.
@@ -102,6 +103,8 @@ export function TranscriptProvider({ children }: { children: ReactNode }) {
 
         // Listen for recording-started event
         unlistenRecordingStarted = await recordingService.onRecordingStarted(async () => {
+          // Nova gravação: nada das sugestões de nome da anterior.
+          clearPendingLiveSuggestionFeedback();
           try {
             // Generate unique meeting ID
             const meetingId = `meeting-${Date.now()}`;
