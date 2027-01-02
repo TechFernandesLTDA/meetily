@@ -13,6 +13,12 @@ mock.module('@tauri-apps/api/core', () => ({
     return answer;
   },
 }));
+const handlers: Record<string, (event: { payload: unknown }) => void> = {};
+const originalEvent = { ...(await import('@tauri-apps/api/event')) };
+mock.module('@tauri-apps/api/event', () => ({
+  ...originalEvent,
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => { handlers[name] = handler; return () => { delete handlers[name]; }; },
+}));
 // O diálogo real usa portal e precisa de um navegador.
 const pass = (tag: string) => ({ children }: any) => { const Tag = tag as any; return <Tag>{children}</Tag>; };
 let closeDialog: (open: boolean) => void = () => {};
@@ -24,7 +30,7 @@ const { UsageDataDialog } = await import('../../src/components/Privacy/UsageData
 const { UsageDataCard } = await import('../../src/components/Privacy/UsageDataCard');
 
 const report = { app: 'meetily', versao: '1.9.7', gravadas: '3-5' };
-const status = { enabled: false, ask: true, report, lastSent: null };
+const status = { enabled: false, ask: true, recording: false, report, lastSent: null };
 let view: ReactTestRenderer | undefined;
 let dialogOpen = false;
 const originalDocument = globalThis.document;
@@ -98,6 +104,28 @@ test('yes, no and closing each save the right answer', async () => {
   await act(async () => { closeDialog(false); });
   expect(calls.at(-1)).toEqual(['usage_data_choose', { enabled: false }]);
   expect(view!.toJSON()).toBeNull();
+});
+
+test('a meeting comes first: the request steps aside and returns after it', async () => {
+  const realSetInterval = globalThis.setInterval;
+  const ticks: Array<() => void> = [];
+  (globalThis as any).setInterval = (run: () => void) => { ticks.push(run); return 0; };
+  try {
+    await open(<UsageDataDialog />);
+    for (const event of ['auto-record-prompt', 'recording-starting', 'recording-started']) {
+      await act(async () => { handlers[event]({ payload: null }); });
+      expect(view!.toJSON()).toBeNull();
+      answers.usage_data_status = { ...status, ask: false, recording: true };
+      await act(async () => { ticks.at(-1)!(); });
+      expect(view!.toJSON()).toBeNull();
+      answers.usage_data_status = { ...status, ask: false };
+      await act(async () => { ticks.at(-1)!(); });
+      expect(text()).toContain('Quer ajudar a melhorar o Meetily?');
+    }
+    expect(names()).not.toContain('usage_data_choose');
+  } finally {
+    globalThis.setInterval = realSetInterval;
+  }
 });
 
 test('the settings show what is off, what would go and what went', async () => {

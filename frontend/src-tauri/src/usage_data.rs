@@ -21,6 +21,8 @@ const ENDPOINT: &str = "https://techfernandes.com.br/api/licencas/uso";
 const FEEDBACK_EMAIL: &str = "contato@techfernandes.com.br";
 const SUMMARIES_BEFORE_ASKING: u32 = 3;
 const PERIOD_DAYS: i64 = 7;
+/// Espera curta depois de abrir: quem fecha o app todo dia também precisa chegar ao envio.
+const FIRST_CHECK: Duration = Duration::from_secs(2 * 60);
 const CHECK_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Uma transcrição com problema falha a cada trecho: conta uma vez só por período.
 const SAME_FAILURE: Duration = Duration::from_secs(5 * 60);
@@ -124,10 +126,8 @@ impl Data {
     }
 
     fn start_period(&mut self, today: NaiveDate) {
+        self.forget_counts();
         self.period_start = Some(today);
-        self.last_used = Some(today);
-        self.days_used = 1;
-        self.counts.clear();
     }
 
     fn forget_counts(&mut self) {
@@ -137,7 +137,7 @@ impl Data {
         self.counts.clear();
     }
 
-    /// Anota o dia. Sem autorização nada sai, então a contagem recomeça a cada semana.
+    /// Anota um dia de uso. App aberto sem ninguém usar não conta. Sem autorização nada sai, então a contagem recomeça a cada semana.
     fn seen(&mut self, today: NaiveDate) {
         if !self.counting() {
             return;
@@ -145,7 +145,8 @@ impl Data {
         let stale = self.choice == Choice::Undecided && self.period_over(today);
         if self.period_start.is_none() || stale {
             self.start_period(today);
-        } else if self.last_used != Some(today) {
+        }
+        if self.last_used != Some(today) {
             self.last_used = Some(today);
             self.days_used += 1;
         }
@@ -164,8 +165,9 @@ impl Data {
     }
 
     fn period_over(&self, today: NaiveDate) -> bool {
+        // Início no futuro é relógio que foi corrigido: sem o `abs`, o envio esperaria até lá.
         self.period_start
-            .is_some_and(|start| (today - start).num_days() >= PERIOD_DAYS)
+            .is_some_and(|start| (today - start).num_days().abs() >= PERIOD_DAYS)
     }
 
     fn should_ask(&self) -> bool {
@@ -182,8 +184,10 @@ impl Data {
         self.choice = next;
         if enabled {
             self.start_period(today);
+            self.seen(today);
         } else {
             self.forget_counts();
+            self.summaries = 0;
         }
     }
 }
@@ -363,6 +367,20 @@ impl Store {
         Ok(result)
     }
 
+    /// O envio já saiu: mesmo sem conseguir gravar, a memória avança, para ele não se repetir.
+    fn sent(&self, sent: Sent) -> Result<(), String> {
+        let mut data = self
+            .data
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A pessoa pode ter desligado durante o envio.
+        if data.choice == Choice::Yes {
+            data.start_period(sent.on);
+        }
+        data.last_sent = Some(sent);
+        write(&self.path, &data)
+    }
+
     fn snapshot(&self) -> Data {
         self.data
             .lock()
@@ -400,6 +418,19 @@ pub fn count(event: Event) {
     }
 }
 
+/// A pessoa está com a janela do app na frente.
+pub fn used() {
+    let Some(store) = STORE.get() else { return };
+    let today = today();
+    let data = store.snapshot();
+    if !data.counting() || data.last_used == Some(today) {
+        return;
+    }
+    if let Err(error) = store.change(|data| data.seen(today)) {
+        log::warn!("Usage day could not be saved: {}", error);
+    }
+}
+
 /// Chamar uma vez, na abertura.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let Ok(dir) = app.path().app_data_dir() else {
@@ -429,7 +460,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let Some(store) = STORE.get() else { return };
     let opened = store.change(|data| {
         data.installed_on.get_or_insert(installed_on);
-        data.seen(today());
+        if data.choice == Choice::Undecided && data.asked {
+            // O app fechou com o pedido na tela: vale como recusa, e as contagens somem.
+            data.choose(false, today());
+        }
         if crashed(&data.open, version(), booted_at) {
             data.add(Event::UnexpectedExit, today());
         }
@@ -449,9 +483,10 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
     app.listen_any("transcription-error", |_| count(Event::TranscriptionFailed));
 
     tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FIRST_CHECK).await;
         loop {
-            tokio::time::sleep(CHECK_EVERY).await;
             send_if_due(store, ENDPOINT).await;
+            tokio::time::sleep(CHECK_EVERY).await;
         }
     });
 }
@@ -465,21 +500,19 @@ pub fn closed() {
 
 async fn send_if_due(store: &Store, endpoint: &str) {
     let now = today();
-    let _ = store.change(|data| data.seen(now));
     let data = store.snapshot();
     if data.choice != Choice::Yes || !data.period_over(now) {
+        return;
+    }
+    // Sem conseguir gravar, o mesmo resumo sairia de novo a cada abertura.
+    if let Err(error) = store.change(|_| ()) {
+        log::warn!("Usage report waits, data cannot be saved: {}", error);
         return;
     }
     let report = report(&data, this_computer(), version(), now);
     match post(endpoint, &report).await {
         Ok(()) => {
-            let saved = store.change(|data| {
-                data.last_sent = Some(Sent { on: now, report });
-                // A pessoa pode ter desligado durante o envio.
-                if data.choice == Choice::Yes {
-                    data.start_period(now);
-                }
-            });
+            let saved = store.sent(Sent { on: now, report });
             if let Err(error) = saved {
                 log::warn!("Usage data could not be saved: {}", error);
             }
@@ -517,6 +550,8 @@ pub struct Status {
     enabled: bool,
     /// Hora de mostrar o pedido: nunca durante uma gravação.
     ask: bool,
+    /// Gravando ou salvando a gravação: o pedido sai da frente.
+    recording: bool,
     /// O que seria enviado hoje.
     report: Report,
     last_sent: Option<Sent>,
@@ -527,6 +562,7 @@ fn status(store: &Store, recording: bool) -> Status {
     Status {
         enabled: data.choice == Choice::Yes,
         ask: data.should_ask() && !recording,
+        recording,
         report: report(&data, this_computer(), version(), today()),
         last_sent: data.last_sent,
     }
@@ -542,7 +578,7 @@ fn store() -> Result<&'static Store, String> {
 pub async fn usage_data_status() -> Result<Status, String> {
     Ok(status(
         store()?,
-        crate::audio::recording_commands::is_recording().await,
+        crate::audio::recording_commands::is_recording_or_stopping_sync(),
     ))
 }
 
@@ -668,7 +704,8 @@ mod tests {
         data.add(Event::Recorded, day(1));
         data.choose(false, day(1));
         data.add(Event::Recorded, day(2));
-        assert!(data.counts.is_empty() && data.days_used == 0 && !data.should_ask());
+        assert!(data.counts.is_empty() && data.days_used == 0 && data.summaries == 0);
+        assert!(!data.should_ask());
     }
 
     #[test]
@@ -685,6 +722,18 @@ mod tests {
             data.counts["exportacao"], 1,
             "turning on what is on keeps the week"
         );
+    }
+
+    #[test]
+    fn only_days_of_use_count_and_a_fixed_clock_does_not_hold_the_report() {
+        let mut data = Data::default();
+        data.choose(true, day(1));
+        data.seen(day(1));
+        data.seen(day(3));
+        assert_eq!(data.days_used, 2);
+        data.start_period(day(8));
+        assert_eq!(data.days_used, 0, "a new week starts without any day of use");
+        assert!(data.period_over(day(1)));
     }
 
     #[test]
@@ -808,6 +857,28 @@ mod tests {
         assert!(
             saved.counts.is_empty() && !saved.period_start.is_some_and(|start| start != today())
         );
+    }
+
+    #[tokio::test]
+    async fn without_disk_nothing_is_sent_and_nothing_repeats() {
+        let mut data = Data::default();
+        data.choose(true, today() - chrono::Duration::days(PERIOD_DAYS));
+        let (dir, store) = temporary(data);
+        drop(dir);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        send_if_due(
+            &store,
+            &format!("http://{}", listener.local_addr().unwrap()),
+        )
+        .await;
+        assert!(listener.accept().is_err());
+        let sent = Sent {
+            on: today(),
+            report: Report::new(),
+        };
+        assert!(store.sent(sent).is_err());
+        assert!(!store.snapshot().period_over(today()));
     }
 
     #[tokio::test]

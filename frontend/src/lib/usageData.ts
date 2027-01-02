@@ -7,6 +7,7 @@ export interface UsageDataStatus {
   enabled: boolean;
   /** Hora de mostrar o pedido, que aparece uma vez só. */
   ask: boolean;
+  recording: boolean;
   report: UsageReport;
   lastSent: { on: string; report: UsageReport } | null;
 }

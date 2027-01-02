@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { UsageReportTable } from '@/components/Privacy/UsageReportTable';
 import { errorText } from '@/lib/errorText';
+import { listenAll } from '@/lib/tauriSafe';
 import { usageData, type UsageReport } from '@/lib/usageData';
 
 const CHECK_EVERY_MS = 60_000;
@@ -23,6 +24,7 @@ export function UsageDataDialog() {
   const [step, setStep] = useState<Step>('ask');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [away, setAway] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -49,7 +51,22 @@ export function UsageDataDialog() {
     };
   }, []);
 
-  if (!report) return null;
+  // Uma reunião vem antes do pedido: ele sai da frente e só volta depois dela.
+  useEffect(() => listenAll({
+    'auto-record-prompt': () => setAway(true),
+    'recording-starting': () => setAway(true),
+    'recording-started': () => setAway(true),
+  }), []);
+  useEffect(() => {
+    if (!away) return;
+    const timer = setInterval(() => {
+      if (busy()) return;
+      void usageData.status().then((status) => { if (!status.recording && !busy()) setAway(false); }).catch(() => undefined);
+    }, CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [away]);
+
+  if (!report || away) return null;
 
   const choose = async (enabled: boolean, next: Step | null) => {
     setSaving(true);
