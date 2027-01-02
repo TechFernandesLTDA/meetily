@@ -135,7 +135,7 @@ export function About() {
                     Lista de nomes brasileiros: IBGE, Censo 2022 (API de Nomes).
                 </p>
             </div>
-            <p className="text-center text-xs text-muted-foreground">O app não coleta dados de uso. <PrivacyPolicyLink /></p>
+            <p className="text-center text-xs text-muted-foreground">O app só envia dados de uso se você autorizar. <PrivacyPolicyLink /></p>
 
             {/* Update Dialog */}
             <UpdateDialog
